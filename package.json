@@ -1,0 +1,39 @@
+{
+  "name": "bas-v6-backend",
+  "module": "src/main.ts",
+  "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.6.9",
+    "@elysiajs/cors": "^1.4.2",
+    "better-auth": "^1.6.9",
+    "dotenv": "^17.4.2",
+    "drizzle-orm": "^0.45.2",
+    "elysia": "^1.4.28",
+    "pg": "^8.20.0",
+    "winston": "^3.19.0",
+    "winston-transport-discord": "^1.0.3"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.13",
+    "@types/pg": "^8.20.0",
+    "drizzle-kit": "^0.31.10",
+    "husky": "^9.1.7"
+  },
+  "private": true,
+  "scripts": {
+    "start": "bun --env-file=.env run src/main.ts",
+    "dev": "bun --env-file=.env.local run --watch src/main.ts",
+    "build": "bun build src/main.ts --target bun --outdir dist",
+    "prettier": "prettier --check .",
+    "prettier:fix": "prettier --write .",
+    "prepare": "husky",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/core/db/migrate.ts",
+    "db:push": "drizzle-kit push",
+    "db:studio": "drizzle-kit studio",
+    "auth:generate": "bun x auth@latest generate",
+    "auth:move-schema": "mv -f ./auth-schema.ts src/lib/db/schema/auth-schema.ts",
+    "docker:build": "docker build -t bas-v6-backend .",
+    "docker:run": "docker run --env-file .env bas-v6-backend"
+  },
+  "type": "module"
+}
