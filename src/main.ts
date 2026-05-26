@@ -1,51 +1,54 @@
 import { auth, betterAuthView, generateOpenAPISchema } from '@/lib/auth';
+import { authModule } from '@/modules/auth/auth.module';
+import { confessionModule } from '@/modules/confession/confession.module';
+import { staffModule } from '@/modules/staff/staff.module';
+import openapi, { fromTypes } from '@elysia/openapi';
 import { cors } from '@elysiajs/cors';
-import { Elysia, status } from 'elysia';
-
-type Role = 'staff' | 'admin';
-
-const requireRole = (...roles: Role[]) =>
-  async ({ request }: { request: Request }) => {
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session) return status(401, { message: 'Unauthorized' });
-    if (!roles.includes(session.user.role as Role))
-      return status(403, { message: 'Forbidden' });
-  };
+import { Elysia } from 'elysia';
+import logger from './configs/logger.config';
 
 const app = new Elysia()
   .use(cors({ origin: 'http://localhost:5173' }))
-  .mount(auth.handler)
-  .all('/auth/*', betterAuthView)
-  .get('/openapi', async () => generateOpenAPISchema())
-
-  // Public API — no auth required
-  .group('/api', (app) => app.get('/', () => ({ status: 'ok' })))
-
-  // Private API — requires valid Bearer token
-  .guard(
-    {
-      beforeHandle: async ({ request }) => {
-        const session = await auth.api.getSession({ headers: request.headers });
-        if (!session) return status(401, { message: 'Unauthorized' });
+  .use(
+    openapi({
+      documentation: {
+        components: {
+          securitySchemes: {
+            bearerAuth: {
+              type: 'http',
+              scheme: 'bearer',
+              bearerFormat: 'JWT'
+            }
+          }
+        }
       },
-    },
-    (app) =>
-      app
-        .resolve(async ({ request }) => ({
-          session: (await auth.api.getSession({ headers: request.headers }))!,
-        }))
-        .group('/api/private', (app) =>
-          app
-            .get('/me', ({ session }) => session)
-            // Example: admin-only route
-            // .get('/users', handler, { beforeHandle: requireRole('admin') })
-            // Example: staff or admin route
-            // .get('/reports', handler, { beforeHandle: requireRole('staff', 'admin') })
-        )
+      scalar: {
+        theme: 'fastify',
+        layout: 'classic'
+      },
+      swagger: {
+        persistAuthorization: true
+      }
+    })
   )
-
+  .mount(auth.handler)
+  .all('/auth/*', betterAuthView, {
+    detail: {
+      hide: true
+    }
+  })
+  .get('/openapi-auth', async () => generateOpenAPISchema(), {
+    detail: {
+      hide: true
+    }
+  })
+  .group('/api', (app) =>
+    app
+      .get('/', () => ({ status: 'ok' }))
+      .use(authModule)
+      .use(confessionModule)
+      .use(staffModule)
+  )
   .listen(process.env.PORT || 3344);
 
-console.log(`🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`);
-
-export { requireRole };
+logger.info(`🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`);

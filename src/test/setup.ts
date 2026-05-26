@@ -1,0 +1,312 @@
+/**
+ * Test preload. Runs before any test imports the modules under test, so the
+ * real Postgres connection (@/lib/db/orm), Cloudinary SDK config, logger
+ * transports, and remote JWKS (auth-guard) never initialise.
+ *
+ * Mocks are intentionally simple and driven by mutable `state` that individual
+ * tests script via the helpers re-exported from src/test/confession/_mocks.ts.
+ */
+import { mock } from 'bun:test';
+import { Elysia, status } from 'elysia';
+
+// --- Env the in-scope modules read at import time -------------------------
+process.env.NODE_ENV = 'test';
+process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
+process.env.CLOUDINARY_API_KEY = 'test-key';
+process.env.CLOUDINARY_API_SECRET = 'test-secret';
+process.env.CLOUDINARY_UPLOAD_FOLDER = 'confessions';
+process.env.IP_HASH_SALT = 'test-salt';
+
+// =========================================================================
+// Mock state — mutated by tests, read by the fake db.
+// =========================================================================
+export interface DbState {
+  /** Rows returned by db.query.confessions.findMany. */
+  findMany: any[];
+  /** Row (or undefined) returned by db.query.confessions.findFirst. */
+  findFirst: any | undefined;
+  /** Rows returned by the select().from().where() count query. */
+  selectRows: any[];
+  /** When set, db.transaction throws this instead of running the callback. */
+  transactionError: unknown | null;
+  /** When set, db.query.confessions.findMany throws this (a plain error path). */
+  findManyError: unknown | null;
+  /** Captures the values passed to tx.insert(table).values(...). */
+  insertedConfession: any | null;
+  insertedMedia: any[] | null;
+  /** Captures status-history rows inserted via tx.insert(...).values(...). */
+  insertedHistory: any[];
+  /** Captures the values passed to tx.update(table).set(...). */
+  updatedConfession: any | null;
+  /** Rows returned by db.query.confessionStatusHistory.findMany. */
+  historyRows: any[];
+}
+
+export const dbState: DbState = {
+  findMany: [],
+  findFirst: undefined,
+  selectRows: [{ count: 0 }],
+  transactionError: null,
+  findManyError: null,
+  insertedConfession: null,
+  insertedMedia: null,
+  insertedHistory: [],
+  updatedConfession: null,
+  historyRows: []
+};
+
+/** Reset all db state to defaults between tests. */
+export const resetDbState = () => {
+  dbState.findMany = [];
+  dbState.findFirst = undefined;
+  dbState.selectRows = [{ count: 0 }];
+  dbState.transactionError = null;
+  dbState.findManyError = null;
+  dbState.insertedConfession = null;
+  dbState.insertedMedia = null;
+  dbState.insertedHistory = [];
+  dbState.updatedConfession = null;
+  dbState.historyRows = [];
+};
+
+// A transaction `tx` whose insert(...).values(...).returning() echoes back the
+// inserted rows (mimicking Postgres RETURNING). Inserts are routed by shape:
+// arrays → media; objects with `toStatus` → status history; other objects →
+// the confession. `update(...).set(...).where().returning()` captures the patch.
+const recordInsert = (vals: any) => {
+  if (Array.isArray(vals)) {
+    dbState.insertedMedia = vals;
+    return vals;
+  }
+  if (vals && typeof vals === 'object' && 'toStatus' in vals) {
+    dbState.insertedHistory.push(vals);
+    return [vals];
+  }
+  dbState.insertedConfession = vals;
+  return [vals];
+};
+
+const makeTx = () => ({
+  insert: (_table: unknown) => ({
+    values: (vals: any) => ({
+      returning: async () => recordInsert(vals),
+      // createConfession's history insert has no `.returning()`; support a bare await.
+      then: (resolve: (v: any) => void) => resolve(recordInsert(vals))
+    })
+  }),
+  update: (_table: unknown) => ({
+    set: (vals: any) => {
+      dbState.updatedConfession = vals;
+      return {
+        where: (_cond: unknown) => ({
+          returning: async () => [{ ...vals }]
+        })
+      };
+    }
+  })
+});
+
+// Drizzle helpers passed to the relational `orderBy` callback. We invoke the
+// callback so the (m, { asc }) => [...] lambdas in the source are executed and
+// counted by coverage; the return value itself is irrelevant to the fake.
+const orderByHelpers = { asc: (col: unknown) => col, desc: (col: unknown) => col };
+const mediaColumns = { position: 'position' };
+
+const runRelational = (args: any, rows: any) => {
+  args?.with?.media?.orderBy?.(mediaColumns, orderByHelpers);
+  args?.orderBy; // top-level orderBy is a value array in source, nothing to call
+  return rows;
+};
+
+const fakeDb = {
+  query: {
+    confessions: {
+      findMany: async (args: unknown) => {
+        if (dbState.findManyError) throw dbState.findManyError;
+        return runRelational(args, dbState.findMany);
+      },
+      findFirst: async (args: unknown) => runRelational(args, dbState.findFirst)
+    },
+    confessionStatusHistory: {
+      findMany: async (args: unknown) => runRelational(args, dbState.historyRows)
+    }
+  },
+  select: (_cols: unknown) => ({
+    from: (_table: unknown) => ({
+      where: async (_cond: unknown) => dbState.selectRows
+    })
+  }),
+  transaction: async (cb: (tx: ReturnType<typeof makeTx>) => Promise<any>) => {
+    if (dbState.transactionError) throw dbState.transactionError;
+    return cb(makeTx());
+  }
+};
+
+mock.module('@/lib/db/orm', () => ({ default: fakeDb }));
+
+// =========================================================================
+// Cloudinary npm SDK mock (the real src/lib/cloudinary.ts runs on top of it).
+// =========================================================================
+export interface CloudinaryState {
+  signature: string;
+  /** resource() result keyed by publicId; `null`/missing → throw (not found). */
+  resources: Record<string, any>;
+  /** When true, every delete_resources call rejects (to cover the catch). */
+  deleteRejects: boolean;
+}
+
+export const cloudinaryState: CloudinaryState = {
+  signature: 'sig-123',
+  resources: {},
+  deleteRejects: false
+};
+
+export const resetCloudinaryState = () => {
+  cloudinaryState.signature = 'sig-123';
+  cloudinaryState.resources = {};
+  cloudinaryState.deleteRejects = false;
+};
+
+export const apiSignRequest = mock((_params: any, _secret: string) => cloudinaryState.signature);
+export const apiResource = mock(async (publicId: string, _opts: any) => {
+  const res = cloudinaryState.resources[publicId];
+  if (!res) throw new Error('not found');
+  return res;
+});
+export const apiDeleteResources = mock(async (_ids: string[], _opts: any) => {
+  if (cloudinaryState.deleteRejects) throw new Error('delete failed');
+  return { deleted: {} };
+});
+export const cloudinaryConfig = mock((_cfg: any) => undefined);
+
+mock.module('cloudinary', () => ({
+  v2: {
+    config: cloudinaryConfig,
+    utils: { api_sign_request: apiSignRequest },
+    api: { resource: apiResource, delete_resources: apiDeleteResources }
+  }
+}));
+
+// =========================================================================
+// Silent logger.
+// =========================================================================
+export const loggerMock = {
+  info: mock(() => {}),
+  warn: mock(() => {}),
+  error: mock(() => {})
+};
+mock.module('@/configs/logger.config', () => ({ default: loggerMock }));
+
+// =========================================================================
+// Deterministic auth guard: 401 unless `x-test-auth: ok` is present.
+// =========================================================================
+// A guard factory shared by `authenticated` and `authorized`: 401 unless the
+// `x-test-auth: ok` marker is present. The role argument is accepted but not
+// enforced here — Better Auth's admin plugin does the real role check, and the
+// staff service is mocked, so the marker alone is enough to exercise routes.
+const testGuard = (name: string) =>
+  new Elysia({ name }).guard({
+    beforeHandle: ({ request }: { request: Request }) => {
+      if (request.headers.get('x-test-auth') !== 'ok') {
+        return status(401, { message: 'Unauthorized' });
+      }
+    }
+  });
+
+// `authenticated` also resolves a fake session, mirroring the real guard
+// (auth-guard.ts), so routes reading `session.sub` work under test.
+const authenticatedGuard = () =>
+  testGuard('test.auth.guard.authenticated')
+    .resolve(() => ({ session: { sub: 'test-user' } }))
+    .as('scoped');
+
+mock.module('@/lib/auth-guard', () => ({
+  authenticated: authenticatedGuard,
+  authorized: (..._roles: unknown[]) => testGuard('test.auth.guard.authorized').as('scoped')
+}));
+
+// =========================================================================
+// Better Auth mock. The staff module imports `auth` from @/lib/auth, which
+// otherwise connects to Postgres / remote JWKS at import time. The fake
+// `auth.api.*` methods echo back the call args (so the service layer can be
+// asserted) and resolve state-driven values; set `authState.error` to make the
+// next call throw a real APIError (covers the module's onError mapping).
+// =========================================================================
+import { APIError } from 'better-auth/api';
+
+export interface AuthState {
+  /** Default value returned by every auth.api.* method (overridable per call below). */
+  result: any;
+  /** When set, the next auth.api.* call throws this instead of resolving. */
+  error: unknown | null;
+  /** Response headers signInEmail resolves with (set-auth-token / set-auth-jwt). */
+  loginHeaders: Record<string, string>;
+}
+
+export const authState: AuthState = { result: { ok: true }, error: null, loginHeaders: {} };
+
+export const resetAuthState = () => {
+  authState.result = { ok: true };
+  authState.error = null;
+  authState.loginHeaders = {};
+};
+
+/** Build an APIError with a numeric statusCode, as Better Auth would throw. */
+export const makeApiError = (statusCode = 403, message = 'Forbidden') => new APIError(statusCode as any, { message });
+
+/** One mock per admin-plugin method the staff service calls. */
+const makeApiMethod = () =>
+  mock(async (args: any) => {
+    if (authState.error) throw authState.error;
+    // Echo the args alongside the canned result so tests can assert forwarding.
+    return { ...authState.result, __args: args };
+  });
+
+/**
+ * signInEmail is called with `returnHeaders: true`, so it resolves to
+ * `{ headers, response }`. `authState.loginHeaders` scripts the response
+ * headers (set-auth-token / set-auth-jwt) the route forwards.
+ */
+const makeSignInMethod = () =>
+  mock(async (args: any) => {
+    if (authState.error) throw authState.error;
+    return {
+      headers: new Headers(authState.loginHeaders),
+      response: { ...authState.result, __args: args }
+    };
+  });
+
+export const authApi = {
+  listUsers: makeApiMethod(),
+  getUser: makeApiMethod(),
+  createUser: makeApiMethod(),
+  adminUpdateUser: makeApiMethod(),
+  removeUser: makeApiMethod(),
+  setRole: makeApiMethod(),
+  listUserSessions: makeApiMethod(),
+  revokeUserSession: makeApiMethod(),
+  revokeUserSessions: makeApiMethod(),
+  // Current-user auth (auth module).
+  signInEmail: makeSignInMethod(),
+  signOut: makeApiMethod(),
+  getSession: makeApiMethod(),
+  getToken: makeApiMethod(),
+  listSessions: makeApiMethod(),
+  revokeSession: makeApiMethod()
+};
+
+export const resetAuthApi = () => {
+  for (const fn of Object.values(authApi)) fn.mockClear();
+};
+
+export enum Role {
+  STAFF = 'staff',
+  ADMIN = 'admin'
+}
+
+mock.module('@/lib/auth', () => ({
+  auth: { api: authApi },
+  Role,
+  betterAuthView: () => undefined,
+  generateOpenAPISchema: async () => ({})
+}));

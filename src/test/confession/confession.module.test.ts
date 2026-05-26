@@ -1,0 +1,184 @@
+import { describe, test, expect, beforeEach } from 'bun:test';
+import { confessionModule } from '@/modules/confession/confession.module';
+import { CONTENT_MIN } from '@/modules/confession/confession.constants';
+import { dbState, cloudinaryState, resetAllMocks, makeResource } from './_mocks';
+
+beforeEach(resetAllMocks);
+
+const BASE = 'http://localhost/confessions';
+const VALID_CONTENT = 'x'.repeat(CONTENT_MIN);
+
+/** Drive the Elysia app in-memory, no socket. */
+const call = (path: string, init?: RequestInit) => confessionModule.handle(new Request(`${BASE}${path}`, init));
+
+/** Read a response body as JSON (untyped — these are integration assertions). */
+const json = (res: Response): Promise<any> => res.json();
+
+const postJson = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  call(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body)
+  });
+
+describe('POST /upload/signature', () => {
+  test('returns a signature payload', async () => {
+    cloudinaryState.signature = 'route-sig';
+    const res = await call('/upload/signature', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect((await json(res)).signature).toBe('route-sig');
+  });
+});
+
+describe('POST / (create)', () => {
+  test('201 on a valid text-only body (media omitted)', async () => {
+    const res = await postJson('/', { content: VALID_CONTENT });
+    expect(res.status).toBe(201);
+    const body = await json(res);
+    expect(body.mediaCount).toBe(0);
+  });
+
+  test('422 (VALIDATION) when content is too short', async () => {
+    const res = await postJson('/', { content: 'short' });
+    expect(res.status).toBe(422);
+  });
+
+  test('429 when the rate limit is tripped (RateLimitError → onError)', async () => {
+    dbState.selectRows = [{ count: 9999 }];
+    const res = await postJson('/', { content: VALID_CONTENT });
+    expect(res.status).toBe(429);
+    expect((await json(res)).message).toContain('slow down');
+  });
+
+  test('500 on an unexpected service error (unknown → onError)', async () => {
+    cloudinaryState.resources['a'] = makeResource({ public_id: 'a' });
+    dbState.transactionError = new Error('boom'); // forces 500 inside createConfession
+    const res = await postJson('/', {
+      content: VALID_CONTENT,
+      media: [{ publicId: 'a', type: 'image' }]
+    });
+    expect(res.status).toBe(500);
+  });
+});
+
+describe('GET /mine (public, by fingerprint)', () => {
+  test('200 with a visitorId query param', async () => {
+    dbState.findMany = [{ id: '1', createdAt: new Date(), status: 'pending', media: [] }];
+    const res = await call('/mine?visitorId=v1');
+    expect(res.status).toBe(200);
+    expect((await json(res)).items).toHaveLength(1);
+  });
+
+  test('200 with the x-visitor-id header', async () => {
+    dbState.findMany = [];
+    const res = await call('/mine', { headers: { 'x-visitor-id': 'v9' } });
+    expect(res.status).toBe(200);
+  });
+
+  test('400 (ConfessionError → onError) without any visitorId', async () => {
+    const res = await call('/mine');
+    expect(res.status).toBe(400);
+    expect((await json(res)).message).toContain('visitorId is required');
+  });
+
+  test('500 (unknown error → onError fallback) when the query throws a plain error', async () => {
+    dbState.findManyError = new Error('connection lost');
+    const res = await call('/mine?visitorId=v1');
+    expect(res.status).toBe(500);
+    expect((await json(res)).message).toBe('Internal server error');
+  });
+});
+
+describe('GET / (private feed)', () => {
+  test('401 without the auth marker', async () => {
+    const res = await call('/');
+    expect(res.status).toBe(401);
+  });
+
+  test('200 with the auth marker', async () => {
+    dbState.findMany = [];
+    const res = await call('/', { headers: { 'x-test-auth': 'ok' } });
+    expect(res.status).toBe(200);
+    expect((await json(res)).nextCursor).toBeNull();
+  });
+});
+
+describe('GET /:id (private)', () => {
+  test('401 without the auth marker', async () => {
+    const res = await call('/some-id');
+    expect(res.status).toBe(401);
+  });
+
+  test('200 when found', async () => {
+    dbState.findFirst = { id: 'abc', status: 'published', media: [] };
+    const res = await call('/abc', { headers: { 'x-test-auth': 'ok' } });
+    expect(res.status).toBe(200);
+    expect((await json(res)).id).toBe('abc');
+  });
+
+  test('404 when not found', async () => {
+    dbState.findFirst = undefined;
+    const res = await call('/missing', { headers: { 'x-test-auth': 'ok' } });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('PATCH /:id/status (private)', () => {
+  test('401 without the auth marker', async () => {
+    const res = await call('/abc/status', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'hidden' })
+    });
+    expect(res.status).toBe(401);
+  });
+
+  test('200 updates status and is recorded', async () => {
+    dbState.findFirst = { id: 'abc', status: 'published', media: [] };
+    const res = await call('/abc/status', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-test-auth': 'ok' },
+      body: JSON.stringify({ status: 'hidden', reason: 'spam' })
+    });
+    expect(res.status).toBe(200);
+    expect(dbState.insertedHistory[0]).toMatchObject({
+      fromStatus: 'published',
+      toStatus: 'hidden',
+      changedBy: 'test-user'
+    });
+  });
+
+  test('422 (VALIDATION) on an invalid status literal', async () => {
+    const res = await call('/abc/status', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-test-auth': 'ok' },
+      body: JSON.stringify({ status: 'bogus' })
+    });
+    expect(res.status).toBe(422);
+  });
+
+  test('404 when the confession is missing', async () => {
+    dbState.findFirst = undefined;
+    const res = await call('/missing/status', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-test-auth': 'ok' },
+      body: JSON.stringify({ status: 'hidden' })
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /:id/history (private)', () => {
+  test('401 without the auth marker', async () => {
+    const res = await call('/abc/history');
+    expect(res.status).toBe(401);
+  });
+
+  test('200 returns the history rows', async () => {
+    dbState.findFirst = { id: 'abc', status: 'published' };
+    dbState.historyRows = [{ id: 'h1', toStatus: 'published', fromStatus: null }];
+    const res = await call('/abc/history', { headers: { 'x-test-auth': 'ok' } });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toHaveLength(1);
+  });
+});

@@ -1,0 +1,27 @@
+[test]
+# Load DB / Cloudinary-SDK / logger / auth-guard mocks before any test imports
+# the modules under test, so import-time side effects (Postgres connect,
+# cloudinary.config, remote JWKS) never happen.
+preload = ["./src/test/setup.ts"]
+
+coverage = true
+coverageReporter = ["text", "lcov"]
+
+# Require full coverage on the in-scope confession files. Bun enforces
+# lines / functions / statements (not branches), so tests still hit every branch
+# deliberately.
+coverageThreshold = { lines = 1, functions = 1, statements = 1 }
+
+# Keep coverage scoped to the confession module + its Cloudinary helper.
+# Everything else the tests pull in transitively is ignored.
+coveragePathIgnorePatterns = [
+  "src/test/**",
+  "src/main.ts",
+  "src/configs/**",
+  "src/lib/db/**",
+  "src/lib/auth.ts",
+  "src/lib/auth-guard.ts",
+  "src/modules/admin.module.ts",
+  "src/modules/auth.module.ts",
+  "src/modules/public.module.ts"
+]

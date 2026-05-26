@@ -25,4 +25,5 @@ const logger = winston.createLogger({
   ),
   transports: [new winston.transports.Console(), discordTransport]
 });
+
 export default logger;

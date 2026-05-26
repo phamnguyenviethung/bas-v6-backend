@@ -1,0 +1,320 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, lt, or } from 'drizzle-orm';
+import db from '@/lib/db/orm';
+import {
+  confessionMedia,
+  confessions,
+  confessionStatusHistory,
+  type ConfessionMediaType,
+  type ConfessionStatus
+} from '@/lib/db/schema/main-schema';
+import logger from '@/configs/logger.config';
+import {
+  deleteAssets,
+  signUpload,
+  verifyAndFetchAsset,
+  type UploadSignature,
+  type VerifiedAsset
+} from '@/lib/cloudinary';
+import {
+  CONTENT_MAX,
+  CONTENT_MIN,
+  DEFAULT_PAGE_SIZE,
+  MAX_IMAGE_BYTES,
+  MAX_MEDIA,
+  MAX_PAGE_SIZE,
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_DURATION
+} from './confession.constants';
+import { assertWithinRateLimit, type Fingerprint } from './confession.tracking';
+
+/** Service-level error carrying an HTTP status for the route layer to map. */
+export class ConfessionError extends Error {
+  constructor(
+    public status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'ConfessionError';
+  }
+}
+
+export interface MediaInput {
+  publicId: string;
+  type: ConfessionMediaType;
+  position?: number;
+}
+
+export interface CreateConfessionInput {
+  content: string;
+  media: MediaInput[];
+  fingerprint: Fingerprint;
+}
+
+/** Signed params so the client can upload one file directly to Cloudinary. */
+export const createSignature = (): UploadSignature => signUpload();
+
+/** Enforce per-type size / duration limits using server-fetched metadata. */
+const assertWithinMediaLimits = (asset: VerifiedAsset) => {
+  if (asset.type === 'image') {
+    if (asset.bytes != null && asset.bytes > MAX_IMAGE_BYTES) {
+      throw new ConfessionError(422, `Image ${asset.publicId} exceeds the 10MB limit`);
+    }
+  } else {
+    if (asset.bytes != null && asset.bytes > MAX_VIDEO_BYTES) {
+      throw new ConfessionError(422, `Video ${asset.publicId} exceeds the 100MB limit`);
+    }
+    if (asset.duration != null && asset.duration > MAX_VIDEO_DURATION) {
+      throw new ConfessionError(422, `Video ${asset.publicId} exceeds the 60s limit`);
+    }
+  }
+};
+
+export const createConfession = async (input: CreateConfessionInput) => {
+  const content = input.content.trim();
+  if (content.length < CONTENT_MIN || content.length > CONTENT_MAX) {
+    throw new ConfessionError(422, `Content must be ${CONTENT_MIN}-${CONTENT_MAX} characters`);
+  }
+  if (input.media.length > MAX_MEDIA) {
+    throw new ConfessionError(422, `At most ${MAX_MEDIA} media items are allowed`);
+  }
+
+  await assertWithinRateLimit(input.fingerprint);
+
+  // Verify every asset against Cloudinary before persisting anything.
+  const verified: VerifiedAsset[] = [];
+  for (const item of input.media) {
+    const asset = await verifyAndFetchAsset(item.publicId, item.type);
+    if (!asset) {
+      // Roll back: drop anything already verified/uploaded in this batch.
+      await deleteAssets(input.media.map((m) => ({ publicId: m.publicId, type: m.type })));
+      throw new ConfessionError(422, `Media ${item.publicId} could not be verified`);
+    }
+    try {
+      assertWithinMediaLimits(asset);
+    } catch (err) {
+      await deleteAssets(input.media.map((m) => ({ publicId: m.publicId, type: m.type })));
+      throw err;
+    }
+    verified.push(asset);
+  }
+
+  const confessionId = randomUUID();
+
+  try {
+    const created = await db.transaction(async (tx) => {
+      const [confession] = await tx
+        .insert(confessions)
+        .values({
+          id: confessionId,
+          content,
+          status: 'published',
+          mediaCount: verified.length,
+          visitorId: input.fingerprint.visitorId,
+          ipHash: input.fingerprint.ipHash,
+          userAgent: input.fingerprint.userAgent
+        })
+        .returning();
+
+      let media: (typeof confessionMedia.$inferSelect)[] = [];
+      if (verified.length > 0) {
+        media = await tx
+          .insert(confessionMedia)
+          .values(
+            verified.map((asset, idx) => ({
+              id: randomUUID(),
+              confessionId,
+              type: asset.type,
+              publicId: asset.publicId,
+              url: asset.url,
+              format: asset.format,
+              width: asset.width,
+              height: asset.height,
+              bytes: asset.bytes,
+              duration: asset.duration,
+              position: input.media[idx]?.position ?? idx
+            }))
+          )
+          .returning();
+      }
+
+      // Seed the audit trail: creation has no prior status and no user actor.
+      await tx.insert(confessionStatusHistory).values({
+        id: randomUUID(),
+        confessionId,
+        fromStatus: null,
+        toStatus: confession!.status,
+        changedBy: null,
+        reason: null
+      });
+
+      return { ...confession!, media };
+    });
+
+    return created;
+  } catch (err) {
+    // Persist failed — orphaned uploads must not linger on Cloudinary.
+    logger.error('createConfession transaction failed: %s', String(err));
+    await deleteAssets(verified.map((a) => ({ publicId: a.publicId, type: a.type })));
+    throw new ConfessionError(500, 'Failed to create confession');
+  }
+};
+
+interface Cursor {
+  createdAt: Date;
+  id: string;
+}
+
+/** Encode a keyset cursor as base64 `<iso>|<id>`. */
+const encodeCursor = (c: Cursor): string => Buffer.from(`${c.createdAt.toISOString()}|${c.id}`).toString('base64url');
+
+const decodeCursor = (raw: string): Cursor => {
+  const decoded = Buffer.from(raw, 'base64url').toString('utf8');
+  const sep = decoded.lastIndexOf('|');
+  const iso = decoded.slice(0, sep);
+  const id = decoded.slice(sep + 1);
+  const createdAt = new Date(iso);
+  if (sep === -1 || Number.isNaN(createdAt.getTime()) || !id) {
+    throw new ConfessionError(400, 'Invalid cursor');
+  }
+  return { createdAt, id };
+};
+
+export interface ListConfessionsInput {
+  cursor?: string;
+  limit?: number;
+  /** When set, only return this visitor's own confessions (any status). */
+  visitorId?: string;
+}
+
+export const listConfessions = async (input: ListConfessionsInput) => {
+  const limit = Math.min(Math.max(input.limit ?? DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
+  const cursor = input.cursor ? decodeCursor(input.cursor) : null;
+
+  // A visitor sees all their own posts; the public feed shows published only.
+  const baseFilter = input.visitorId ? eq(confessions.visitorId, input.visitorId) : eq(confessions.status, 'published');
+
+  // Keyset: rows strictly "older" than the cursor in (createdAt, id) order.
+  const where = cursor
+    ? and(
+        baseFilter,
+        or(
+          lt(confessions.createdAt, cursor.createdAt),
+          and(eq(confessions.createdAt, cursor.createdAt), lt(confessions.id, cursor.id))
+        )
+      )
+    : baseFilter;
+
+  // One round-trip: confessions + ordered media via the relational query API.
+  const rows = await db.query.confessions.findMany({
+    where,
+    orderBy: [desc(confessions.createdAt), desc(confessions.id)],
+    limit: limit + 1, // fetch one extra to know if there's a next page
+    with: {
+      media: {
+        orderBy: (m, { asc }) => [asc(m.position)]
+      }
+    }
+  });
+
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null;
+
+  return { items, nextCursor };
+};
+
+/** Public: a visitor's own confessions, identified by their FingerprintJS id. */
+export const listConfessionsByVisitor = (input: { visitorId: string; cursor?: string; limit?: number }) =>
+  listConfessions(input);
+
+export const getConfessionById = async (id: string) => {
+  const confession = await db.query.confessions.findFirst({
+    where: and(eq(confessions.id, id), eq(confessions.status, 'published')),
+    with: {
+      media: {
+        orderBy: (m, { asc }) => [asc(m.position)]
+      }
+    }
+  });
+
+  if (!confession) {
+    throw new ConfessionError(404, 'Confession not found');
+  }
+
+  return confession;
+};
+
+export interface UpdateStatusInput {
+  id: string;
+  status: ConfessionStatus;
+  /** Id of the user making the change (recorded in the audit trail). */
+  changedBy: string;
+  reason?: string;
+}
+
+/**
+ * Change a confession's status and record the transition in history. A no-op
+ * (same status) is returned unchanged without writing a history row.
+ */
+export const updateConfessionStatus = async (input: UpdateStatusInput) => {
+  // Moderators act on any status, so no status filter here.
+  const current = await db.query.confessions.findFirst({
+    where: eq(confessions.id, input.id)
+  });
+  if (!current) {
+    throw new ConfessionError(404, 'Confession not found');
+  }
+
+  // Same status → nothing changed; skip the write and the audit noise.
+  if (current.status === input.status) {
+    return getConfessionWithMedia(input.id);
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.update(confessions).set({ status: input.status }).where(eq(confessions.id, input.id));
+
+    await tx.insert(confessionStatusHistory).values({
+      id: randomUUID(),
+      confessionId: input.id,
+      fromStatus: current.status,
+      toStatus: input.status,
+      changedBy: input.changedBy,
+      reason: input.reason ?? null
+    });
+  });
+
+  return getConfessionWithMedia(input.id);
+};
+
+/** Fetch a confession (any status) with its ordered media. 404 if missing. */
+const getConfessionWithMedia = async (id: string) => {
+  const confession = await db.query.confessions.findFirst({
+    where: eq(confessions.id, id),
+    with: {
+      media: {
+        orderBy: (m, { asc }) => [asc(m.position)]
+      }
+    }
+  });
+  if (!confession) {
+    throw new ConfessionError(404, 'Confession not found');
+  }
+  return confession;
+};
+
+/** Status-change history for a confession, newest first. 404 if it's missing. */
+export const getConfessionStatusHistory = async (id: string) => {
+  const confession = await db.query.confessions.findFirst({
+    where: eq(confessions.id, id)
+  });
+  if (!confession) {
+    throw new ConfessionError(404, 'Confession not found');
+  }
+
+  return db.query.confessionStatusHistory.findMany({
+    where: eq(confessionStatusHistory.confessionId, id),
+    orderBy: [desc(confessionStatusHistory.createdAt)]
+  });
+};

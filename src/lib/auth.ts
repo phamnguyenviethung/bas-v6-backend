@@ -21,13 +21,14 @@ export const auth = betterAuth({
   },
   session: {
     cookieCache: {
-      strategy: 'jwt',
-      enabled: true
+      enabled: false,
+      strategy: 'jwt'
     }
   },
   trustedOrigins: ['http://localhost:5173'],
   advanced: {
-    disableOriginCheck: true
+    disableOriginCheck: true,
+    disableCSRFCheck: true
   },
   socialProviders: {
     google: {
