@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { v2 as cloudinary } from 'cloudinary';
 import type { ConfessionMediaType } from '@/lib/db/schema/main-schema';
 import logger from '@/configs/logger.config';
@@ -20,6 +21,12 @@ export { cloudinary };
 
 /** Cloudinary resource_type for a given media kind. */
 const resourceTypeOf = (type: ConfessionMediaType) => (type === 'video' ? 'video' : 'image');
+
+const mediaTypeFromMime = (mime: string): ConfessionMediaType | null => {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  return null;
+};
 
 export interface UploadSignature {
   signature: string;
@@ -58,6 +65,55 @@ export interface VerifiedAsset {
   duration: number | null;
 }
 
+const mapAsset = (
+  asset: {
+    public_id: string;
+    secure_url: string;
+    format?: string | null;
+    width?: number | null;
+    height?: number | null;
+    bytes?: number | null;
+    duration?: number | null;
+  },
+  type: ConfessionMediaType
+): VerifiedAsset => ({
+  publicId: asset.public_id,
+  type,
+  url: asset.secure_url,
+  format: asset.format ?? null,
+  width: asset.width ?? null,
+  height: asset.height ?? null,
+  bytes: asset.bytes ?? null,
+  // Cloudinary returns duration as a float (seconds) for video.
+  duration: asset.duration != null ? Math.round(asset.duration) : null
+});
+
+/** Upload a dev-provided File through the backend, mirroring the FE Cloudinary step. */
+export const uploadAsset = async (file: File): Promise<VerifiedAsset> => {
+  const type = mediaTypeFromMime(file.type);
+  if (!type) {
+    throw new Error(`Unsupported media type: ${file.type || 'unknown'}`);
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const result = await new Promise<any>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: UPLOAD_FOLDER, resource_type: resourceTypeOf(type) },
+      (err, res) => {
+        if (err || !res) {
+          reject(err ?? new Error('Cloudinary upload failed'));
+          return;
+        }
+        resolve(res);
+      }
+    );
+
+    stream.end(buffer);
+  });
+
+  return mapAsset(result, type);
+};
+
 /**
  * Confirm an asset exists and read its *real* metadata from Cloudinary. Never
  * trust client-sent size/dimensions — these server-fetched values drive the
@@ -72,17 +128,7 @@ export const verifyAndFetchAsset = async (
       resource_type: resourceTypeOf(type)
     });
 
-    return {
-      publicId: res.public_id,
-      type,
-      url: res.secure_url,
-      format: res.format ?? null,
-      width: res.width ?? null,
-      height: res.height ?? null,
-      bytes: res.bytes ?? null,
-      // Cloudinary returns duration as a float (seconds) for video.
-      duration: res.duration != null ? Math.round(res.duration) : null
-    };
+    return mapAsset(res, type);
   } catch (err) {
     logger.warn('cloudinary.verifyAndFetchAsset failed for %s: %s', publicId, String(err));
     return null;

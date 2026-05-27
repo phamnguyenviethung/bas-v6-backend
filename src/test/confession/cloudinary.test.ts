@@ -1,9 +1,10 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
-import { signUpload, verifyAndFetchAsset, deleteAssets, UPLOAD_FOLDER } from '@/lib/cloudinary';
+import { signUpload, verifyAndFetchAsset, deleteAssets, uploadAsset, UPLOAD_FOLDER } from '@/lib/cloudinary';
 import {
   apiSignRequest,
   apiResource,
   apiDeleteResources,
+  apiUploadStream,
   cloudinaryState,
   loggerMock,
   resetAllMocks,
@@ -93,6 +94,85 @@ describe('verifyAndFetchAsset', () => {
 
     expect(asset).toBeNull();
     expect(loggerMock.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('uploadAsset', () => {
+  test('uploads an image with the confession folder and image resource_type', async () => {
+    cloudinaryState.uploadResponses = [
+      makeResource({
+        public_id: 'confessions/img',
+        secure_url: 'https://cdn/img.jpg',
+        bytes: 3
+      })
+    ];
+
+    const asset = await uploadAsset(new File(['abc'], 'img.jpg', { type: 'image/jpeg' }));
+
+    expect(asset).toMatchObject({
+      publicId: 'confessions/img',
+      type: 'image',
+      url: 'https://cdn/img.jpg',
+      bytes: 3
+    });
+    expect(apiUploadStream.mock.calls[0]![0]).toEqual({ folder: UPLOAD_FOLDER, resource_type: 'image' });
+  });
+
+  test('uploads a video and rounds duration', async () => {
+    cloudinaryState.uploadResponses = [
+      makeResource({
+        public_id: 'confessions/vid',
+        secure_url: 'https://cdn/vid.mp4',
+        format: 'mp4',
+        duration: 12.6
+      })
+    ];
+
+    const asset = await uploadAsset(new File(['abc'], 'vid.mp4', { type: 'video/mp4' }));
+
+    expect(asset).toMatchObject({
+      publicId: 'confessions/vid',
+      type: 'video',
+      duration: 13
+    });
+    expect(apiUploadStream.mock.calls[0]![0]).toEqual({ folder: UPLOAD_FOLDER, resource_type: 'video' });
+  });
+
+  test('rejects unsupported MIME types before calling Cloudinary', async () => {
+    await expect(uploadAsset(new File(['abc'], 'note.txt', { type: 'text/plain' }))).rejects.toThrow(
+      'Unsupported media type'
+    );
+    expect(apiUploadStream).not.toHaveBeenCalled();
+  });
+
+  test('rejects when Cloudinary upload_stream fails', async () => {
+    cloudinaryState.uploadError = new Error('upload failed');
+
+    await expect(uploadAsset(new File(['abc'], 'img.jpg', { type: 'image/jpeg' }))).rejects.toThrow('upload failed');
+  });
+
+  test('maps nullish upload metadata to null', async () => {
+    cloudinaryState.uploadResponses = [
+      {
+        public_id: 'bare',
+        secure_url: 'https://cdn/bare',
+        format: undefined,
+        width: undefined,
+        height: undefined,
+        bytes: undefined,
+        duration: undefined
+      }
+    ];
+
+    const asset = await uploadAsset(new File(['abc'], 'bare.jpg', { type: 'image/jpeg' }));
+
+    expect(asset).toMatchObject({
+      format: null,
+      width: null,
+      height: null,
+      bytes: null,
+      duration: null
+    });
   });
 });
 

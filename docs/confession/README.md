@@ -18,10 +18,10 @@ the server can still rate-limit and trace abuse.
 
 ## Public vs. private routes
 
-| Visibility  | Routes                                          | Auth               |
-| ----------- | ----------------------------------------------- | ------------------ |
-| **Public**  | `POST /upload/signature`, `POST /`, `GET /mine` | none               |
-| **Private** | `GET /` (feed), `GET /:id`                      | Bearer JWT session |
+| Visibility  | Routes                                                          | Auth               |
+| ----------- | --------------------------------------------------------------- | ------------------ |
+| **Public**  | `POST /upload/signature`, `POST /upload`, `POST /`, `GET /mine` | none               |
+| **Private** | `GET /` (feed), `GET /:id`                                      | Bearer JWT session |
 
 Sending a confession and reading back your own posts (by fingerprint) are public.
 Browsing the global feed and opening a single confession require a logged-in
@@ -34,6 +34,10 @@ See [api.md](./api.md) for the full endpoint reference.
 Files are uploaded **directly from the client to Cloudinary** — the backend never
 streams file bytes, which keeps it fast and cheap. The backend only signs the
 upload and later verifies the resulting asset.
+
+For local development, `POST /upload` can mimic that client upload step by
+accepting `multipart/form-data` files and uploading them through the backend. It
+is disabled unless `NODE_ENV=development`.
 
 ```
 Client                         Backend                        Cloudinary

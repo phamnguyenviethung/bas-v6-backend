@@ -1,9 +1,12 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { CONTENT_MIN } from '@/modules/confession/confession.constants';
-import { dbState, cloudinaryState, resetAllMocks, makeResource } from './_mocks';
+import { apiDeleteResources, dbState, cloudinaryState, resetAllMocks, makeResource } from './_mocks';
 
-beforeEach(resetAllMocks);
+beforeEach(() => {
+  resetAllMocks();
+  process.env.NODE_ENV = 'test';
+});
 
 const BASE = 'http://localhost/confessions';
 const VALID_CONTENT = 'x'.repeat(CONTENT_MIN);
@@ -21,12 +24,84 @@ const postJson = (path: string, body: unknown, headers: Record<string, string> =
     body: JSON.stringify(body)
   });
 
+const postFiles = (files: File[]) => {
+  const body = new FormData();
+  for (const file of files) body.append('files', file);
+  return call('/upload', { method: 'POST', body });
+};
+
 describe('POST /upload/signature', () => {
   test('returns a signature payload', async () => {
     cloudinaryState.signature = 'route-sig';
     const res = await call('/upload/signature', { method: 'POST' });
     expect(res.status).toBe(200);
     expect((await json(res)).signature).toBe('route-sig');
+  });
+});
+
+describe('POST /upload (development-only Cloudinary upload)', () => {
+  test('403 outside development', async () => {
+    const res = await postFiles([new File(['abc'], 'img.jpg', { type: 'image/jpeg' })]);
+
+    expect(res.status).toBe(403);
+    expect((await json(res)).message).toContain('development-only');
+  });
+
+  test('200 in development with multiple files and ordered positions', async () => {
+    process.env.NODE_ENV = 'development';
+    cloudinaryState.uploadResponses = [
+      makeResource({
+        public_id: 'confessions/img',
+        secure_url: 'https://cdn/img.jpg',
+        bytes: 3
+      }),
+      makeResource({
+        public_id: 'confessions/vid',
+        secure_url: 'https://cdn/vid.mp4',
+        format: 'mp4',
+        bytes: 3,
+        duration: 4
+      })
+    ];
+
+    const res = await postFiles([
+      new File(['abc'], 'img.jpg', { type: 'image/jpeg' }),
+      new File(['def'], 'vid.mp4', { type: 'video/mp4' })
+    ]);
+
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.media).toEqual([
+      expect.objectContaining({ publicId: 'confessions/img', type: 'image', position: 0 }),
+      expect.objectContaining({ publicId: 'confessions/vid', type: 'video', position: 1 })
+    ]);
+  });
+
+  test('422 for unsupported MIME types', async () => {
+    process.env.NODE_ENV = 'development';
+
+    const res = await postFiles([new File(['abc'], 'note.txt', { type: 'text/plain' })]);
+
+    expect(res.status).toBe(422);
+    expect((await json(res)).message).toContain('Unsupported media type');
+  });
+
+  test('cleans up already-uploaded files when a later file fails', async () => {
+    process.env.NODE_ENV = 'development';
+    cloudinaryState.uploadResponses = [
+      makeResource({
+        public_id: 'confessions/first',
+        secure_url: 'https://cdn/first.jpg'
+      })
+    ];
+
+    const res = await postFiles([
+      new File(['abc'], 'first.jpg', { type: 'image/jpeg' }),
+      new File(['def'], 'note.txt', { type: 'text/plain' })
+    ]);
+
+    expect(res.status).toBe(422);
+    expect(apiDeleteResources).toHaveBeenCalledWith(['confessions/first'], { resource_type: 'image' });
   });
 });
 

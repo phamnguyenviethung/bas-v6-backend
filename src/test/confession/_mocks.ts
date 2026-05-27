@@ -10,6 +10,7 @@ export {
   apiSignRequest,
   apiResource,
   apiDeleteResources,
+  apiUploadStream,
   cloudinaryConfig,
   loggerMock
 } from '../setup';
@@ -19,6 +20,7 @@ import {
   apiSignRequest,
   apiResource,
   apiDeleteResources,
+  apiUploadStream,
   loggerMock,
   resetDbState,
   resetCloudinaryState
@@ -31,6 +33,7 @@ export const resetAllMocks = () => {
   apiSignRequest.mockClear();
   apiResource.mockClear();
   apiDeleteResources.mockClear();
+  apiUploadStream.mockClear();
   loggerMock.info.mockClear();
   loggerMock.warn.mockClear();
   loggerMock.error.mockClear();

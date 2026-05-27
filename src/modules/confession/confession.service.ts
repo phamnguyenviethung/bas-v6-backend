@@ -12,6 +12,7 @@ import logger from '@/configs/logger.config';
 import {
   deleteAssets,
   signUpload,
+  uploadAsset,
   verifyAndFetchAsset,
   type UploadSignature,
   type VerifiedAsset
@@ -68,6 +69,36 @@ const assertWithinMediaLimits = (asset: VerifiedAsset) => {
       throw new ConfessionError(422, `Video ${asset.publicId} exceeds the 60s limit`);
     }
   }
+};
+
+export const uploadConfessionMedia = async (files: File[]) => {
+  if (files.length > MAX_MEDIA) {
+    throw new ConfessionError(422, `At most ${MAX_MEDIA} media items are allowed`);
+  }
+
+  const uploaded: VerifiedAsset[] = [];
+  try {
+    for (const file of files) {
+      const asset = await uploadAsset(file);
+      assertWithinMediaLimits(asset);
+      uploaded.push(asset);
+    }
+  } catch (err) {
+    await deleteAssets(uploaded.map((a) => ({ publicId: a.publicId, type: a.type })));
+    if (err instanceof ConfessionError) throw err;
+    if (err instanceof Error && err.message.startsWith('Unsupported media type')) {
+      throw new ConfessionError(422, err.message);
+    }
+    logger.error('uploadConfessionMedia failed: %s', String(err));
+    throw new ConfessionError(500, 'Failed to upload media');
+  }
+
+  return {
+    media: uploaded.map((asset, position) => ({
+      ...asset,
+      position
+    }))
+  };
 };
 
 export const createConfession = async (input: CreateConfessionInput) => {

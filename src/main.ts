@@ -1,5 +1,4 @@
 import { auth, betterAuthView, generateOpenAPISchema } from '@/lib/auth';
-import { authModule } from '@/modules/auth/auth.module';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { staffModule } from '@/modules/staff/staff.module';
 import openapi, { fromTypes } from '@elysia/openapi';
@@ -45,7 +44,6 @@ const app = new Elysia()
   .group('/api', (app) =>
     app
       .get('/', () => ({ status: 'ok' }))
-      .use(authModule)
       .use(confessionModule)
       .use(staffModule)
   )

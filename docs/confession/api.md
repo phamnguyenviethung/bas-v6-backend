@@ -59,6 +59,46 @@ with `file`, `api_key`, `timestamp`, `folder`, and `signature`, and receives a
 
 ---
 
+## POST /upload
+
+**Development-only.** Mimics the FE direct Cloudinary upload step through the
+backend. Disabled unless `NODE_ENV=development`.
+
+**Request:** `multipart/form-data`
+
+| Field   | Type     | Notes                                     |
+| ------- | -------- | ----------------------------------------- |
+| `files` | `File[]` | Required. 1–10 files. Images/videos only. |
+
+The backend auto-detects `image` vs `video` from each file's MIME type, uploads
+to Cloudinary, applies the same media limits, and returns media items that can be
+passed into `POST /`.
+
+**Response `200`:**
+
+```json
+{
+  "media": [
+    {
+      "publicId": "confessions/abc",
+      "type": "image",
+      "position": 0,
+      "url": "https://res.cloudinary.com/.../abc.jpg",
+      "format": "jpg",
+      "width": 1080,
+      "height": 1080,
+      "bytes": 250000,
+      "duration": null
+    }
+  ]
+}
+```
+
+**Errors:** `403` outside development, `422` for invalid files or limits, `500`
+for Cloudinary upload failure.
+
+---
+
 ## POST /
 
 **Public.** Create a confession. Fingerprinted and rate-limited.

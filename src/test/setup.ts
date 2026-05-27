@@ -8,6 +8,7 @@
  */
 import { mock } from 'bun:test';
 import { Elysia, status } from 'elysia';
+import { Writable } from 'node:stream';
 
 // --- Env the in-scope modules read at import time -------------------------
 process.env.NODE_ENV = 'test';
@@ -151,6 +152,10 @@ export interface CloudinaryState {
   signature: string;
   /** resource() result keyed by publicId; `null`/missing → throw (not found). */
   resources: Record<string, any>;
+  /** upload_stream responses, consumed in order; missing entries get defaults. */
+  uploadResponses: any[];
+  /** When set, upload_stream calls back with this error. */
+  uploadError: unknown | null;
   /** When true, every delete_resources call rejects (to cover the catch). */
   deleteRejects: boolean;
 }
@@ -158,12 +163,16 @@ export interface CloudinaryState {
 export const cloudinaryState: CloudinaryState = {
   signature: 'sig-123',
   resources: {},
+  uploadResponses: [],
+  uploadError: null,
   deleteRejects: false
 };
 
 export const resetCloudinaryState = () => {
   cloudinaryState.signature = 'sig-123';
   cloudinaryState.resources = {};
+  cloudinaryState.uploadResponses = [];
+  cloudinaryState.uploadError = null;
   cloudinaryState.deleteRejects = false;
 };
 
@@ -177,13 +186,44 @@ export const apiDeleteResources = mock(async (_ids: string[], _opts: any) => {
   if (cloudinaryState.deleteRejects) throw new Error('delete failed');
   return { deleted: {} };
 });
+export const apiUploadStream = mock((opts: any, cb: (err?: unknown, res?: any) => void) => {
+  const chunks: Buffer[] = [];
+
+  return new Writable({
+    write(chunk, _encoding, done) {
+      chunks.push(Buffer.from(chunk));
+      done();
+    },
+    final(done) {
+      if (cloudinaryState.uploadError) {
+        cb(cloudinaryState.uploadError);
+        done();
+        return;
+      }
+
+      const idx = apiUploadStream.mock.calls.length;
+      const response = cloudinaryState.uploadResponses.shift() ?? {
+        public_id: `upload-${idx}`,
+        secure_url: `https://cdn/upload-${idx}`,
+        format: opts.resource_type === 'video' ? 'mp4' : 'jpg',
+        width: 100,
+        height: 100,
+        bytes: Buffer.concat(chunks).length,
+        duration: undefined
+      };
+      cb(undefined, response);
+      done();
+    }
+  });
+});
 export const cloudinaryConfig = mock((_cfg: any) => undefined);
 
 mock.module('cloudinary', () => ({
   v2: {
     config: cloudinaryConfig,
     utils: { api_sign_request: apiSignRequest },
-    api: { resource: apiResource, delete_resources: apiDeleteResources }
+    api: { resource: apiResource, delete_resources: apiDeleteResources },
+    uploader: { upload_stream: apiUploadStream }
   }
 }));
 

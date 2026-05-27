@@ -8,6 +8,7 @@ import {
   getConfessionStatusHistory,
   listConfessions,
   listConfessionsByVisitor,
+  uploadConfessionMedia,
   updateConfessionStatus
 } from './confession.service';
 import { extractFingerprint, RateLimitError } from './confession.tracking';
@@ -38,6 +39,24 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
   .post('/upload/signature', () => createSignature(), {
     detail: { summary: 'Get a signed Cloudinary upload signature', tags: ['Confession'] }
   })
+
+  // Development-only helper that mirrors the client → Cloudinary upload step.
+  .post(
+    '/upload',
+    ({ body }) => {
+      if (process.env.NODE_ENV !== 'development') {
+        return status(403, { message: 'Cloudinary upload endpoint is development-only' });
+      }
+
+      return uploadConfessionMedia(body.files);
+    },
+    {
+      body: t.Object({
+        files: t.Files({ minItems: 1, maxItems: MAX_MEDIA })
+      }),
+      detail: { summary: 'Upload confession media to Cloudinary (development only)', tags: ['Confession'] }
+    }
+  )
 
   // Create a confession. Fingerprinted + rate-limited.
   .post(
