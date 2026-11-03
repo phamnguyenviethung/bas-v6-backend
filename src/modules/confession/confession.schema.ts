@@ -1,0 +1,47 @@
+import { t } from 'elysia';
+import { CONFESSION_STATUSES } from './confession.constants';
+
+const statusValues = Object.fromEntries(CONFESSION_STATUSES.map((value) => [value, value])) as {
+  [Status in (typeof CONFESSION_STATUSES)[number]]: Status;
+};
+
+export const confessionMediaSchema = t.Object({
+  id: t.String(),
+  confessionId: t.String(),
+  type: t.Union([t.Literal('image'), t.Literal('video')]),
+  publicId: t.String(),
+  url: t.String(),
+  format: t.Nullable(t.String()),
+  width: t.Nullable(t.Number()),
+  height: t.Nullable(t.Number()),
+  bytes: t.Nullable(t.Number()),
+  duration: t.Nullable(t.Number()),
+  position: t.Number(),
+  createdAt: t.Date()
+});
+
+export const confessionSchema = t.Object({
+  id: t.String(),
+  content: t.String(),
+  status: t.Enum(statusValues),
+  mediaCount: t.Number(),
+  visitorId: t.Nullable(t.String()),
+  ipHash: t.Nullable(t.String()),
+  userAgent: t.Nullable(t.String()),
+  createdAt: t.Date(),
+  updatedAt: t.Date(),
+  media: t.Array(confessionMediaSchema)
+});
+
+export const confessionPageSchema = t.Object({
+  items: t.Array(confessionSchema),
+  nextCursor: t.Nullable(t.String())
+});
+
+export const uploadSignatureSchema = t.Object({
+  signature: t.String(),
+  timestamp: t.Number(),
+  apiKey: t.String(),
+  cloudName: t.String(),
+  folder: t.String()
+});

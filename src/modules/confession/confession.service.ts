@@ -18,7 +18,6 @@ import {
   type VerifiedAsset
 } from '@/lib/cloudinary';
 import {
-  CONTENT_MAX,
   CONTENT_MIN,
   DEFAULT_PAGE_SIZE,
   MAX_IMAGE_BYTES,
@@ -103,8 +102,8 @@ export const uploadConfessionMedia = async (files: File[]) => {
 
 export const createConfession = async (input: CreateConfessionInput) => {
   const content = input.content.trim();
-  if (content.length < CONTENT_MIN || content.length > CONTENT_MAX) {
-    throw new ConfessionError(422, `Content must be ${CONTENT_MIN}-${CONTENT_MAX} characters`);
+  if (content.length < CONTENT_MIN) {
+    throw new ConfessionError(422, `Content must contain at least ${CONTENT_MIN} characters`);
   }
   if (input.media.length > MAX_MEDIA) {
     throw new ConfessionError(422, `At most ${MAX_MEDIA} media items are allowed`);

@@ -6,7 +6,7 @@ the server can still rate-limit and trace abuse.
 
 ## What it does
 
-- **Text confessions** — required content, 100–5000 characters.
+- **Text confessions** — required content, at least 100 characters.
 - **Media attachments** — up to 10 images/videos per post, stored on Cloudinary.
   Images ≤ 10 MB; videos ≤ 100 MB and ≤ 60 s.
 - **Anonymous tracking** — each post records a FingerprintJS `visitorId`, a

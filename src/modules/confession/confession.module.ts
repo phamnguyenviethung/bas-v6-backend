@@ -12,14 +12,8 @@ import {
   updateConfessionStatus
 } from './confession.service';
 import { extractFingerprint, RateLimitError } from './confession.tracking';
-import {
-  CONFESSION_STATUSES,
-  CONTENT_MAX,
-  CONTENT_MIN,
-  MAX_MEDIA,
-  MAX_PAGE_SIZE,
-  STATUS_REASON_MAX
-} from './confession.constants';
+import { confessionSchema, confessionPageSchema, uploadSignatureSchema } from './confession.schema';
+import { CONFESSION_STATUSES, CONTENT_MIN, MAX_MEDIA, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
 
 /** Validation union over every confession status, from the shared list. */
 const statusSchema = t.Union(CONFESSION_STATUSES.map((s) => t.Literal(s)));
@@ -35,8 +29,10 @@ const mediaItemSchema = t.Object({
  * their own posts, identified by their FingerprintJS visitorId.
  */
 const publicRoutes = new Elysia({ name: 'modules.confession.public' })
+  .model({ Confession: confessionSchema, ConfessionPage: confessionPageSchema, UploadSignature: uploadSignatureSchema })
   // Signed params for a direct client → Cloudinary upload.
   .post('/upload/signature', () => createSignature(), {
+    response: { 200: 'UploadSignature' },
     detail: { summary: 'Get a signed Cloudinary upload signature', tags: ['Confession'] }
   })
 
@@ -54,6 +50,7 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
       body: t.Object({
         files: t.Files({ minItems: 1, maxItems: MAX_MEDIA })
       }),
+      type: 'multipart/form-data',
       detail: { summary: 'Upload confession media to Cloudinary (development only)', tags: ['Confession'] }
     }
   )
@@ -72,10 +69,11 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
     },
     {
       body: t.Object({
-        content: t.String({ minLength: CONTENT_MIN, maxLength: CONTENT_MAX }),
+        content: t.String({ minLength: CONTENT_MIN }),
         visitorId: t.Optional(t.String({ minLength: 1 })),
         media: t.Optional(t.Array(mediaItemSchema, { maxItems: MAX_MEDIA }))
       }),
+      response: { 201: 'Confession' },
       detail: { summary: 'Create a confession', tags: ['Confession'] }
     }
   )
@@ -96,6 +94,7 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
         cursor: t.Optional(t.String()),
         limit: t.Optional(t.Integer({ minimum: 1, maximum: MAX_PAGE_SIZE }))
       }),
+      response: { 200: 'ConfessionPage' },
       detail: { summary: "List the current visitor's own confessions", tags: ['Confession'] }
     }
   );

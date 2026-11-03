@@ -12,9 +12,8 @@ export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 /** Video duration cap (seconds). */
 export const MAX_VIDEO_DURATION = 60;
 
-/** Text content length bounds. Text is required. */
+/** Minimum text content length. There is no application-level maximum. */
 export const CONTENT_MIN = 100;
-export const CONTENT_MAX = 5000;
 
 /** Feed pagination. */
 export const DEFAULT_PAGE_SIZE = 20;

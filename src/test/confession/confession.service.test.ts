@@ -8,11 +8,11 @@ import {
   getConfessionById,
   getConfessionStatusHistory,
   updateConfessionStatus,
+  uploadConfessionMedia,
   type MediaInput
 } from '@/modules/confession/confession.service';
 import {
   CONTENT_MIN,
-  CONTENT_MAX,
   MAX_MEDIA,
   MAX_IMAGE_BYTES,
   MAX_VIDEO_BYTES,
@@ -49,19 +49,48 @@ describe('createSignature', () => {
   });
 });
 
+describe('uploadConfessionMedia — failures', () => {
+  test('rejects too many files before contacting Cloudinary', async () => {
+    const files = Array.from({ length: MAX_MEDIA + 1 }, () => new File(['image'], 'test.png', { type: 'image/png' }));
+    await expect(uploadConfessionMedia(files)).rejects.toMatchObject({ status: 422 });
+  });
+  test('maps upload transport errors and attempts cleanup', async () => {
+    cloudinaryState.uploadError = new Error('connection lost');
+    await expect(uploadConfessionMedia([new File(['image'], 'test.png', { type: 'image/png' })])).rejects.toMatchObject(
+      { status: 500 }
+    );
+    expect(loggerMock.error).toHaveBeenCalled();
+  });
+});
+
+test('status update returns 404 if the confession disappears before its final read', async () => {
+  let reads = 0;
+  Object.defineProperty(dbState, 'findFirst', {
+    configurable: true,
+    get: () => (reads++ === 0 ? { id: 'vanished', status: 'pending' } : undefined)
+  });
+  try {
+    await expect(
+      updateConfessionStatus({ id: 'vanished', status: 'published', changedBy: 'moderator' })
+    ).rejects.toMatchObject({ status: 404 });
+  } finally {
+    Object.defineProperty(dbState, 'findFirst', { configurable: true, writable: true, value: undefined });
+  }
+});
+
 describe('createConfession — validation', () => {
   test('rejects content shorter than the minimum', async () => {
     const p = createConfession({ content: 'short', media: [], fingerprint: fp });
     await expect(p).rejects.toMatchObject({ status: 422 });
   });
 
-  test('rejects content longer than the maximum', async () => {
-    const p = createConfession({
-      content: 'x'.repeat(CONTENT_MAX + 1),
+  test('accepts confessions longer than 5,000 characters', async () => {
+    const created = await createConfession({
+      content: 'x'.repeat(10_000),
       media: [],
       fingerprint: fp
     });
-    await expect(p).rejects.toBeInstanceOf(ConfessionError);
+    expect(created.content).toHaveLength(10_000);
   });
 
   test('trims before measuring length', async () => {

@@ -1,4 +1,6 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
+import { Elysia } from 'elysia';
+import openapi from '@elysia/openapi';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { CONTENT_MIN } from '@/modules/confession/confession.constants';
 import { apiDeleteResources, dbState, cloudinaryState, resetAllMocks, makeResource } from './_mocks';
@@ -10,6 +12,25 @@ beforeEach(() => {
 
 const BASE = 'http://localhost/confessions';
 const VALID_CONTENT = 'x'.repeat(CONTENT_MIN);
+
+test('OpenAPI publishes typed public responses and includes multipart dev uploads', async () => {
+  const app = new Elysia().use(openapi()).use(confessionModule);
+  const response = await app.handle(new Request('http://localhost/openapi/json'));
+  const document = await json(response);
+  expect(document.paths['/confessions/'].post.responses['201'].content['application/json'].schema.$ref).toBe(
+    '#/components/schemas/Confession'
+  );
+  expect(document.paths['/confessions/mine'].get.responses['200'].content['application/json'].schema.$ref).toBe(
+    '#/components/schemas/ConfessionPage'
+  );
+  expect(
+    document.paths['/confessions/upload/signature'].post.responses['200'].content['application/json'].schema.$ref
+  ).toBe('#/components/schemas/UploadSignature');
+  expect(document.paths['/confessions/upload'].post.requestBody.content).toHaveProperty('multipart/form-data');
+  expect(
+    document.paths['/confessions/'].post.requestBody.content['application/json'].schema.properties.content.maxLength
+  ).toBeUndefined();
+});
 
 /** Drive the Elysia app in-memory, no socket. */
 const call = (path: string, init?: RequestInit) => confessionModule.handle(new Request(`${BASE}${path}`, init));
@@ -106,6 +127,12 @@ describe('POST /upload (development-only Cloudinary upload)', () => {
 });
 
 describe('POST / (create)', () => {
+  test('201 for content beyond the former 5,000-character cap', async () => {
+    const content = 'Nội dung dài. '.repeat(1_000);
+    const res = await postJson('/', { content, visitorId: 'long-content-browser' });
+    expect(res.status).toBe(201);
+    expect((await json(res)).content).toBe(content.trim());
+  });
   test('201 on a valid text-only body (media omitted)', async () => {
     const res = await postJson('/', { content: VALID_CONTENT });
     expect(res.status).toBe(201);
@@ -138,7 +165,20 @@ describe('POST / (create)', () => {
 
 describe('GET /mine (public, by fingerprint)', () => {
   test('200 with a visitorId query param', async () => {
-    dbState.findMany = [{ id: '1', createdAt: new Date(), status: 'pending', media: [] }];
+    dbState.findMany = [
+      {
+        id: '1',
+        content: VALID_CONTENT,
+        status: 'pending',
+        mediaCount: 0,
+        visitorId: 'v1',
+        ipHash: null,
+        userAgent: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        media: []
+      }
+    ];
     const res = await call('/mine?visitorId=v1');
     expect(res.status).toBe(200);
     expect((await json(res)).items).toHaveLength(1);

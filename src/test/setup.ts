@@ -77,14 +77,14 @@ export const resetDbState = () => {
 const recordInsert = (vals: any) => {
   if (Array.isArray(vals)) {
     dbState.insertedMedia = vals;
-    return vals;
+    return vals.map((value) => ({ createdAt: new Date(), ...value }));
   }
   if (vals && typeof vals === 'object' && 'toStatus' in vals) {
     dbState.insertedHistory.push(vals);
     return [vals];
   }
   dbState.insertedConfession = vals;
-  return [vals];
+  return [{ createdAt: new Date(), updatedAt: new Date(), ...vals }];
 };
 
 const makeTx = () => ({

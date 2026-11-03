@@ -12,7 +12,7 @@ From [confession.constants.ts](../../modules/confession/confession.constants.ts)
 
 | Rule                     | Value                                 |
 | ------------------------ | ------------------------------------- |
-| Content length           | 100–5000 characters (required)        |
+| Content length           | at least 100 characters (required)    |
 | Max media per confession | 10                                    |
 | Max image size           | 10 MB                                 |
 | Max video size           | 100 MB                                |
@@ -107,7 +107,7 @@ for Cloudinary upload failure.
 
 ```json
 {
-  "content": "string (100–5000 chars, required)",
+  "content": "string (at least 100 chars, required)",
   "visitorId": "string (optional; FingerprintJS id)",
   "media": [{ "publicId": "string", "type": "image | video", "position": 0 }]
 }
