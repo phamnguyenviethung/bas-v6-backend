@@ -12,10 +12,10 @@ import { auth } from '@/lib/auth';
  * builds bodies/queries against Better Auth's own schema.
  */
 
-type ListQuery = Parameters<typeof auth.api.listUsers>[0]['query'];
-type CreateBody = Parameters<typeof auth.api.createUser>[0]['body'];
-type UpdateData = Parameters<typeof auth.api.adminUpdateUser>[0]['body']['data'];
-type SetRoleBody = Parameters<typeof auth.api.setRole>[0]['body'];
+type ListQuery = NonNullable<Parameters<typeof auth.api.listUsers>[0]>['query'];
+type CreateBody = NonNullable<Parameters<typeof auth.api.createUser>[0]>['body'];
+type UpdateData = NonNullable<Parameters<typeof auth.api.adminUpdateUser>[0]>['body']['data'];
+type SetRoleBody = NonNullable<Parameters<typeof auth.api.setRole>[0]>['body'];
 
 /** List staff with optional search / pagination / sort / filter. */
 export const listStaff = (query: ListQuery, headers: Headers) => auth.api.listUsers({ query, headers });

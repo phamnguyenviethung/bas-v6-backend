@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import db from '@/lib/db/orm';
+import { adminAc, userAc } from 'better-auth/plugins/admin/access';
 import { admin, bearer, jwt, openAPI, username } from 'better-auth/plugins';
 import type { Context } from 'elysia';
 import * as schema from '@/lib/db/schema/auth-schema';
@@ -36,7 +37,20 @@ export const auth = betterAuth({
       clientSecret: process.env.GOOGLE_CLIENT_SECRET as string
     }
   },
-  plugins: [jwt(), bearer(), username(), openAPI(), admin()]
+  plugins: [
+    jwt(),
+    bearer(),
+    username(),
+    openAPI(),
+    admin({
+      defaultRole: Role.STAFF,
+      adminRoles: [Role.ADMIN],
+      roles: {
+        [Role.STAFF]: userAc,
+        [Role.ADMIN]: adminAc
+      }
+    })
+  ]
 });
 
 export const betterAuthView = (context: Context) => {

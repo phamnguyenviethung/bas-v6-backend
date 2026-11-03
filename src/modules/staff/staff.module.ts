@@ -38,7 +38,21 @@ const staffRoutes = new Elysia({ name: 'modules.staff.routes' })
       sortDirection: t.Optional(t.Union([t.Literal('asc'), t.Literal('desc')])),
       filterField: t.Optional(t.String()),
       filterValue: t.Optional(t.String()),
-      filterOperator: t.Optional(t.String())
+      filterOperator: t.Optional(
+        t.Union([
+          t.Literal('eq'),
+          t.Literal('ne'),
+          t.Literal('gt'),
+          t.Literal('gte'),
+          t.Literal('lt'),
+          t.Literal('lte'),
+          t.Literal('in'),
+          t.Literal('not_in'),
+          t.Literal('contains'),
+          t.Literal('starts_with'),
+          t.Literal('ends_with')
+        ])
+      )
     }),
     detail: { summary: 'List staff', tags: ['Staff'] }
   })

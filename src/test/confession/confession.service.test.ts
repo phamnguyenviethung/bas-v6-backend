@@ -365,7 +365,7 @@ describe('getConfessionStatusHistory', () => {
     ];
     const out = await getConfessionStatusHistory('c1');
     expect(out).toHaveLength(2);
-    expect(out[0].id).toBe('h2');
+    expect(out[0]?.id).toBe('h2');
   });
 
   test('404s when the confession does not exist', async () => {

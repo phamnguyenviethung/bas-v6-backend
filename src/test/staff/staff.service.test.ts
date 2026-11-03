@@ -10,7 +10,7 @@ import {
   setStaffRole,
   updateStaff
 } from '@/modules/staff/staff.service';
-import { authApi, authState, makeApiError, resetAllMocks } from './_mocks';
+import { authApi, authState, makeApiError, resetAllMocks, Role } from './_mocks';
 
 beforeEach(resetAllMocks);
 
@@ -34,7 +34,7 @@ describe('getStaff', () => {
 
 describe('createStaff', () => {
   test('forwards the body + headers to auth.api.createUser', async () => {
-    const body = { email: 'a@b.com', name: 'Ann', role: 'staff' as const };
+    const body = { email: 'a@b.com', name: 'Ann', role: Role.STAFF };
     await createStaff(body, headers);
     expect(authApi.createUser).toHaveBeenCalledWith({ body, headers });
   });
@@ -60,8 +60,8 @@ describe('deleteStaff', () => {
 
 describe('setStaffRole', () => {
   test('wraps userId + role into the body', async () => {
-    await setStaffRole('u1', 'admin', headers);
-    expect(authApi.setRole).toHaveBeenCalledWith({ body: { userId: 'u1', role: 'admin' }, headers });
+    await setStaffRole('u1', Role.ADMIN, headers);
+    expect(authApi.setRole).toHaveBeenCalledWith({ body: { userId: 'u1', role: Role.ADMIN }, headers });
   });
 });
 
