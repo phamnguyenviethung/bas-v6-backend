@@ -21,10 +21,7 @@ const app = new Elysia()
           }
         }
       },
-      scalar: {
-        theme: 'fastify',
-        layout: 'classic'
-      },
+      provider: 'swagger-ui',
       swagger: {
         persistAuthorization: true
       }
