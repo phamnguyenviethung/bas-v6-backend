@@ -11,6 +11,7 @@ const user = {
   updatedAt: at,
   profile: {
     userId: 'u1',
+    nickname: null,
     generation: null,
     dob: null,
     sex: null,

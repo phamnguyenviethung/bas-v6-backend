@@ -2,6 +2,7 @@ import { t } from 'elysia';
 
 export const profilePatchSchema = t.Object(
   {
+    nickname: t.Optional(t.Nullable(t.String({ maxLength: 80 }))),
     generation: t.Optional(t.Nullable(t.Integer({ minimum: 1, maximum: 2147483647 }))),
     dob: t.Optional(t.Nullable(t.String({ format: 'date' }))),
     sex: t.Optional(t.Nullable(t.Union([t.Literal('male'), t.Literal('female'), t.Literal('other')]))),
@@ -21,6 +22,7 @@ export const roleSchema = t.Object({
 });
 export const staffProfileSchema = t.Object({
   userId: t.String(),
+  nickname: t.Nullable(t.String()),
   generation: t.Nullable(t.Integer()),
   dob: t.Nullable(t.String({ format: 'date' })),
   sex: t.Nullable(t.Union([t.Literal('male'), t.Literal('female'), t.Literal('other')])),

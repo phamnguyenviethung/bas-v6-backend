@@ -20,10 +20,17 @@ export const confessionMediaSchema = t.Object({
   createdAt: t.Date()
 });
 
+export const statusActorSchema = t.Object({
+  kind: t.Union([t.Literal('staff'), t.Literal('system'), t.Literal('unknown')]),
+  nickname: t.Nullable(t.String())
+});
+
 export const confessionSchema = t.Object({
   id: t.String(),
   content: t.String(),
   status: t.Enum(statusValues),
+  statusAppliedAt: t.Nullable(t.Date()),
+  statusAppliedBy: statusActorSchema,
   mediaCount: t.Number(),
   visitorId: t.Nullable(t.String()),
   ipHash: t.Nullable(t.String()),

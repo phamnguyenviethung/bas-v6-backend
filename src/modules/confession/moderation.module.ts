@@ -1,7 +1,7 @@
 import { Elysia, status, t } from 'elysia';
 import { authorized } from '@/lib/auth-guard';
 import { Role } from '@/lib/auth';
-import { confessionPageSchema, confessionSchema } from './confession.schema';
+import { confessionPageSchema, confessionSchema, statusActorSchema } from './confession.schema';
 import { MAX_BULK_APPROVAL_SIZE, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
 import {
   approveConfessions,
@@ -20,6 +20,7 @@ export const historySchema = t.Object({
   fromStatus: t.Nullable(statusSchema),
   toStatus: statusSchema,
   changedBy: t.Nullable(t.String()),
+  actor: statusActorSchema,
   reason: t.Nullable(t.String()),
   createdAt: t.Date()
 });

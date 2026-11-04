@@ -92,6 +92,9 @@ try {
   const schema = await import('../src/lib/db/schema/auth-schema');
   const { staffModule } = await import('../src/modules/staff/staff.module');
   const { rolesModule } = await import('../src/modules/roles/roles.module');
+  const { moderationModule } = await import('../src/modules/confession/moderation.module');
+  const { confessionModule } = await import('../src/modules/confession/confession.module');
+  const confessionService = await import('../src/modules/confession/confession.service');
   const { Elysia } = await import('elysia');
   const sqlClient = db.$client;
   const adminRole = 'role-admin',
@@ -114,7 +117,7 @@ try {
   const app = new Elysia()
     .use(cors({ origin: ['http://localhost:5236', 'http://127.0.0.1:5236'], credentials: true }))
     .mount(auth.handler)
-    .group('/api', (api) => api.use(staffModule).use(rolesModule));
+    .group('/api', (api) => api.use(staffModule).use(rolesModule).use(moderationModule).use(confessionModule));
   authHandler = (request) => app.handle(request);
   function cookies(headers: Headers) {
     return headers
@@ -192,6 +195,120 @@ try {
   });
   const staffCookie = cookies(staffLogin.headers);
   check((await call('/staff/', 'GET', undefined, staffCookie)).status === 403, 'Staff cookie cannot manage staff');
+  // Real PostgreSQL + authenticated HTTP coverage for moderation metadata and live nicknames.
+  await service.updateStaff(staff.id, { profile: { nickname: ' Mây ' } }, admin.id);
+  check((await service.getStaff(staff.id)).user.profile.nickname === 'Mây', 'Nickname is trimmed on save');
+  const firstPost = await confessionService.createConfession({
+    content: 'Một confession kiểm thử. '.repeat(8),
+    media: [],
+    fingerprint: { visitorId: 'integration-mine', ipHash: 'integration-ip', userAgent: 'integration' }
+  });
+  check(firstPost.statusAppliedBy.kind === 'system', 'Initial pending state is applied by system');
+  check(
+    firstPost.statusAppliedAt.getTime() === firstPost.createdAt.getTime(),
+    'Initial status time equals submission time'
+  );
+  const secondPost = await confessionService.createConfession({
+    content: 'Confession thứ hai. '.repeat(10),
+    media: [],
+    fingerprint: { visitorId: 'integration-other', ipHash: 'integration-ip-2', userAgent: 'integration' }
+  });
+  const approveResponse = await call('/admin/confessions/approve', 'POST', { ids: [firstPost.id] }, staffCookie);
+  check(approveResponse.status === 200, 'Staff can approve pending posts through authenticated API');
+  const readMine = async () => {
+    const response = await call('/confessions/mine?visitorId=integration-mine', 'GET', undefined, '');
+    check(response.status === 200, 'Mine remains accessible without a staff session');
+    return ((await response.json()) as { items: any[] }).items[0];
+  };
+  const approvedPost = await readMine();
+  check(
+    approvedPost.status === 'published' && approvedPost.statusAppliedBy.nickname === 'Mây',
+    'Mine returns current status and staff nickname'
+  );
+  const actualTransition = (
+    await sqlClient.query(
+      `select to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as applied_at from confession_status_history where confession_id=$1 and to_status=$2`,
+      [firstPost.id, 'published']
+    )
+  ).rows[0];
+  check(
+    approvedPost.statusAppliedAt === actualTransition.applied_at,
+    'Status time comes from the matching audit transition'
+  );
+  check(
+    !JSON.stringify(approvedPost).includes(staff.id) && !JSON.stringify(approvedPost).includes(staff.email),
+    'Mine does not expose staff account identity'
+  );
+  const staleApproval = await call(
+    '/admin/confessions/approve',
+    'POST',
+    { ids: [firstPost.id, secondPost.id] },
+    staffCookie
+  );
+  check(staleApproval.status === 409, 'Mixed stale and pending selection is rejected');
+  check(
+    (await confessionService.getModerationConfession(secondPost.id)).status === 'pending',
+    'Failed batch rolls back pending posts'
+  );
+  await service.updateStaff(staff.id, { profile: { nickname: ' Nắng ' } }, admin.id);
+  const renamedPost = await readMine();
+  check(
+    renamedPost.statusAppliedBy.nickname === 'Nắng' && renamedPost.statusAppliedAt === approvedPost.statusAppliedAt,
+    'Nickname changes live without changing application time'
+  );
+  const historyResponse = await call(`/admin/confessions/${firstPost.id}/history`, 'GET', undefined, staffCookie);
+  check(
+    historyResponse.status === 200 && ((await historyResponse.json()) as any[])[0].actor.nickname === 'Nắng',
+    'History uses current nickname'
+  );
+  const hiddenResponse = await call(
+    `/admin/confessions/${firstPost.id}/status`,
+    'PATCH',
+    { status: 'hidden' },
+    staffCookie
+  );
+  check(
+    hiddenResponse.status === 200 && ((await hiddenResponse.json()) as any).statusAppliedBy.nickname === 'Nắng',
+    'Single status edit returns actor metadata'
+  );
+  const hiddenPost = await readMine();
+  check(hiddenPost.status === 'hidden', 'Mine reflects subsequent moderation decisions');
+  const historyCount = (
+    await sqlClient.query('select count(*)::int n from confession_status_history where confession_id=$1', [
+      firstPost.id
+    ])
+  ).rows[0].n;
+  await call(`/admin/confessions/${firstPost.id}/status`, 'PATCH', { status: 'hidden' }, staffCookie);
+  check((await readMine()).statusAppliedAt === hiddenPost.statusAppliedAt, 'Same-status updates preserve status time');
+  check(
+    (
+      await sqlClient.query('select count(*)::int n from confession_status_history where confession_id=$1', [
+        firstPost.id
+      ])
+    ).rows[0].n === historyCount,
+    'Same-status updates do not append audit rows'
+  );
+  await service.updateStaff(staff.id, { profile: { nickname: '  ' } }, admin.id);
+  check((await readMine()).statusAppliedBy.nickname === null, 'Blank nickname clears public display');
+  const deletedActor = (
+    await service.createStaff(
+      { name: 'Deleted actor', email: 'deleted-actor@example.test', profile: { nickname: 'Cũ' } },
+      admin.id
+    )
+  ).user;
+  await confessionService.approveConfessions([secondPost.id], deletedActor.id);
+  await service.deleteStaff(deletedActor.id, admin.id);
+  const orphan = await confessionService.getModerationConfession(secondPost.id);
+  check(
+    orphan.statusAppliedBy.kind === 'unknown' && orphan.statusAppliedAt !== null,
+    'Deleted staff retains application time with unknown actor'
+  );
+  await sqlClient.query('delete from confession_status_history where confession_id=$1', [secondPost.id]);
+  check(
+    (await confessionService.getModerationConfession(secondPost.id)).statusAppliedAt === null,
+    'Missing history is not inferred from updatedAt'
+  );
+
   const staffToken = (await auth.api.getToken({ headers: new Headers({ cookie: staffCookie }) })).token;
   const jwtCall = () =>
     app.handle(new Request('http://localhost/api/staff/', { headers: { authorization: `Bearer ${staffToken}` } }));

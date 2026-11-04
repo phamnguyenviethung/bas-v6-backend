@@ -10,6 +10,7 @@ export const staffProfiles = pgTable(
     userId: text('user_id')
       .primaryKey()
       .references(() => users.id, { onDelete: 'cascade' }),
+    nickname: text('nickname'),
     generation: integer('generation'),
     dob: date('dob', { mode: 'string' }),
     sex: text('sex').$type<StaffSex>(),

@@ -4,7 +4,7 @@ import db from '@/lib/db/orm';
 import { accounts, users } from '@/lib/db/schema/auth-schema';
 import { roles, staffProfiles, staffRoles } from '@/lib/db/schema/staff-schema';
 import type { CreateStaffInput, ListStaffQuery, UpdateStaffInput } from './staff.schema';
-import { StaffError, validateProfile, validateRoleIds } from './staff.rules';
+import { StaffError, normalizeProfile, validateProfile, validateRoleIds } from './staff.rules';
 export { StaffError } from './staff.rules';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -166,7 +166,7 @@ export async function createStaff(input: CreateStaffInput, actorId?: string) {
     await checkedRoles(tx, roleIds);
     const id = crypto.randomUUID();
     await tx.insert(users).values({ id, name, email });
-    await tx.insert(staffProfiles).values({ ...input.profile, userId: id });
+    await tx.insert(staffProfiles).values({ ...normalizeProfile(input.profile), userId: id });
     if (password)
       await tx
         .insert(accounts)
@@ -195,7 +195,7 @@ export async function updateStaff(id: string, input: UpdateStaffInput, actorId: 
     }
     if (Object.keys(identity).length) await tx.update(users).set(identity).where(eq(users.id, id));
     if (input.profile && Object.keys(input.profile).length)
-      await tx.update(staffProfiles).set(input.profile).where(eq(staffProfiles.userId, id));
+      await tx.update(staffProfiles).set(normalizeProfile(input.profile)!).where(eq(staffProfiles.userId, id));
     return getStaff(id, tx);
   });
 }

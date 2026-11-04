@@ -15,3 +15,13 @@ test('role replacement accepts empty lists but rejects duplicates and excessive 
   expect(() => validateRoleIds(['one', 'one'])).toThrow(StaffError);
   expect(() => validateRoleIds(Array.from({ length: 101 }, (_, i) => String(i)))).toThrow(StaffError);
 });
+
+test('nicknames are optional, normalized and limited to 80 characters', async () => {
+  const { normalizeProfile } = await import('@/modules/staff/staff.rules');
+  expect(normalizeProfile()).toBeUndefined();
+  expect(normalizeProfile({})).toEqual({});
+  expect(normalizeProfile({ nickname: ' Mây ' })).toEqual({ nickname: 'Mây' });
+  expect(normalizeProfile({ nickname: '   ' })).toEqual({ nickname: null });
+  expect(normalizeProfile({ nickname: null })).toEqual({ nickname: null });
+  expect(() => validateProfile({ nickname: 'x'.repeat(81) })).toThrow(StaffError);
+});

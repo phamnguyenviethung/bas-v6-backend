@@ -125,7 +125,7 @@ const orderByHelpers = { asc: (col: unknown) => col, desc: (col: unknown) => col
 const mediaColumns = { position: 'position' };
 
 const runRelational = (args: any, rows: any) => {
-  args?.with?.media?.orderBy?.(mediaColumns, orderByHelpers);
+  if (typeof args?.with?.media?.orderBy === 'function') args.with.media.orderBy(mediaColumns, orderByHelpers);
   args?.orderBy; // top-level orderBy is a value array in source, nothing to call
   return rows;
 };

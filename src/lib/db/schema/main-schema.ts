@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { users } from './auth-schema';
+import { staffProfiles } from './staff-schema';
 
 /** Confession lifecycle. Stored as text to mirror auth-schema's `role` column. */
 export type ConfessionStatus = 'pending' | 'published' | 'hidden' | 'rejected';
@@ -93,6 +94,10 @@ export const confessionMediaRelations = relations(confessionMedia, ({ one }) => 
 }));
 
 export const confessionStatusHistoryRelations = relations(confessionStatusHistory, ({ one }) => ({
+  staff: one(staffProfiles, {
+    fields: [confessionStatusHistory.changedBy],
+    references: [staffProfiles.userId]
+  }),
   confession: one(confessions, {
     fields: [confessionStatusHistory.confessionId],
     references: [confessions.id]

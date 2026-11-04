@@ -10,6 +10,8 @@ export class StaffError extends Error {
 }
 export function validateProfile(profile?: ProfilePatch) {
   if (!profile) return;
+  if (profile.nickname != null && profile.nickname.length > 80)
+    throw new StaffError(422, 'Nickname must contain at most 80 characters');
   if (
     profile.generation != null &&
     (!Number.isInteger(profile.generation) || profile.generation < 1 || profile.generation > 2147483647)
@@ -35,4 +37,9 @@ export function validateProfile(profile?: ProfilePatch) {
 export function validateRoleIds(ids: string[]) {
   if (ids.length > 100 || new Set(ids).size !== ids.length)
     throw new StaffError(422, 'Role IDs must be unique (maximum 100)');
+}
+
+export function normalizeProfile(profile?: ProfilePatch): ProfilePatch | undefined {
+  if (!profile) return;
+  return { ...profile, ...(profile.nickname !== undefined ? { nickname: profile.nickname?.trim() || null } : {}) };
 }

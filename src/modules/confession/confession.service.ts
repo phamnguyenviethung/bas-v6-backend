@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import db from '@/lib/db/orm';
 import {
   confessionMedia,
@@ -27,6 +27,17 @@ import {
   MAX_VIDEO_DURATION
 } from './confession.constants';
 import { assertWithinRateLimit, type Fingerprint } from './confession.tracking';
+import { presentConfessionStatus, presentHistoryActor } from './confession-presentation';
+
+// One relational query includes the latest transition and the actor's current nickname.
+const withStatusAndMedia = {
+  media: { orderBy: [asc(confessionMedia.position)] },
+  statusHistory: {
+    limit: 1,
+    orderBy: [desc(confessionStatusHistory.createdAt), desc(confessionStatusHistory.id)],
+    with: { staff: { columns: { nickname: true as const } } }
+  }
+};
 
 /** Service-level error carrying an HTTP status for the route layer to map. */
 export class ConfessionError extends Error {
@@ -175,10 +186,16 @@ export const createConfession = async (input: CreateConfessionInput) => {
         fromStatus: null,
         toStatus: confession!.status,
         changedBy: null,
-        reason: null
+        reason: null,
+        createdAt: confession!.createdAt
       });
 
-      return { ...confession!, media };
+      return {
+        ...confession!,
+        media,
+        statusAppliedAt: confession!.createdAt,
+        statusAppliedBy: { kind: 'system' as const, nickname: null }
+      };
     });
 
     return created;
@@ -258,18 +275,14 @@ export const listConfessions = async (input: ListConfessionsInput) => {
         'cursor_created_at'
       )
     },
-    with: {
-      media: {
-        orderBy: (m, { asc }) => [asc(m.position)]
-      }
-    }
+    with: withStatusAndMedia
   });
 
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
   const nextCursor = hasMore && last ? encodeCursor({ createdAt: last.cursorCreatedAt, id: last.id }) : null;
-  const items = page.map(({ cursorCreatedAt: _cursorCreatedAt, ...item }) => item);
+  const items = page.map(({ cursorCreatedAt: _cursorCreatedAt, ...item }) => presentConfessionStatus(item));
 
   return { items, nextCursor };
 };
@@ -281,18 +294,14 @@ export const listConfessionsByVisitor = (input: { visitorId: string; cursor?: st
 export const getConfessionById = async (id: string) => {
   const confession = await db.query.confessions.findFirst({
     where: and(eq(confessions.id, id), eq(confessions.status, 'published')),
-    with: {
-      media: {
-        orderBy: (m, { asc }) => [asc(m.position)]
-      }
-    }
+    with: withStatusAndMedia
   });
 
   if (!confession) {
     throw new ConfessionError(404, 'Confession not found');
   }
 
-  return confession;
+  return presentConfessionStatus(confession);
 };
 
 export interface UpdateStatusInput {
@@ -369,16 +378,12 @@ export const approveConfessions = (ids: string[], changedBy: string) =>
 const getConfessionWithMedia = async (id: string) => {
   const confession = await db.query.confessions.findFirst({
     where: eq(confessions.id, id),
-    with: {
-      media: {
-        orderBy: (m, { asc }) => [asc(m.position)]
-      }
-    }
+    with: withStatusAndMedia
   });
   if (!confession) {
     throw new ConfessionError(404, 'Confession not found');
   }
-  return confession;
+  return presentConfessionStatus(confession);
 };
 
 export const getModerationConfession = getConfessionWithMedia;
@@ -412,8 +417,10 @@ export const getConfessionStatusHistory = async (id: string) => {
     throw new ConfessionError(404, 'Confession not found');
   }
 
-  return db.query.confessionStatusHistory.findMany({
+  const history = await db.query.confessionStatusHistory.findMany({
     where: eq(confessionStatusHistory.confessionId, id),
-    orderBy: [desc(confessionStatusHistory.createdAt)]
+    orderBy: [desc(confessionStatusHistory.createdAt), desc(confessionStatusHistory.id)],
+    with: { staff: { columns: { nickname: true } } }
   });
+  return history.map(presentHistoryActor);
 };
