@@ -35,6 +35,7 @@ test('all moderation routes reject anonymous visitors and non-staff accounts', a
     for (const [path, method, body] of [
       ['/', 'GET'],
       ['/summary', 'GET'],
+      ['/analytics', 'GET'],
       ['/c1', 'GET'],
       ['/c1/history', 'GET'],
       ['/c1/status', 'PATCH', { status: 'hidden' }],
@@ -137,4 +138,29 @@ test('legacy status and history routes also reject ordinary authenticated users'
     );
     expect(response.status).toBe(403);
   }
+});
+
+test('analytics validates periods and responds with the aggregate model', async () => {
+  const zero = { published: 0, hidden: 0, rejected: 0 };
+  dbState.analytics = {
+    generatedAt: '2026-11-04T05:00:00Z',
+    period: { days: 7, startDate: '2026-10-29', endDate: '2026-11-04' },
+    snapshot: { total: 0, pending: 0, overdue: 0, ...zero },
+    totals: { submitted: 0, processed: 0 },
+    personal: { processed: 0, ...zero },
+    daily: [],
+    pendingAge: []
+  };
+  for (const path of [
+    '/analytics',
+    '/analytics?days=1',
+    '/analytics?days=7',
+    '/analytics?days=15',
+    '/analytics?days=30'
+  ]) {
+    const response = await call(path);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(dbState.analytics);
+  }
+  expect((await call('/analytics?days=invalid')).status).toBe(422);
 });

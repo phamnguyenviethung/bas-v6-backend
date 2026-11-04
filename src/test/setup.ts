@@ -28,6 +28,7 @@ export interface DbState {
   findFirst: any | undefined;
   /** Rows returned by the select().from().where() count query. */
   selectRows: any[];
+  analytics: any;
   /** When set, db.transaction throws this instead of running the callback. */
   transactionError: unknown | null;
   /** When set, db.query.confessions.findMany throws this (a plain error path). */
@@ -49,6 +50,7 @@ export const dbState: DbState = {
   findMany: [],
   findFirst: undefined,
   selectRows: [{ count: 0 }],
+  analytics: undefined,
   transactionError: null,
   findManyError: null,
   insertedConfession: null,
@@ -65,6 +67,7 @@ export const resetDbState = () => {
   dbState.findMany = [];
   dbState.findFirst = undefined;
   dbState.selectRows = [{ count: 0 }];
+  dbState.analytics = undefined;
   dbState.transactionError = null;
   dbState.findManyError = null;
   dbState.insertedConfession = null;
@@ -131,6 +134,7 @@ const runRelational = (args: any, rows: any) => {
 };
 
 const fakeDb = {
+  execute: async () => ({ rows: [{ analytics: dbState.analytics }] }),
   query: {
     confessions: {
       findMany: mock(async (args: unknown) => {

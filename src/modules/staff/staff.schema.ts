@@ -1,3 +1,4 @@
+import { avatarStyleIds } from './avatar-styles';
 import { t } from 'elysia';
 
 export const profilePatchSchema = t.Object(
@@ -107,7 +108,7 @@ export const onboardingSchema = t.Object(
       t.Object(
         {
           kind: t.Literal('dicebear'),
-          style: t.Union([t.Literal('notionists'), t.Literal('lorelei'), t.Literal('shapes')]),
+          style: t.Union(avatarStyleIds.map((style) => t.Literal(style))),
           seed: t.String({ minLength: 1, maxLength: 100, pattern: '^[a-zA-Z0-9_-]+$' })
         },
         { additionalProperties: false }

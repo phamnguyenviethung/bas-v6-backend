@@ -1,3 +1,4 @@
+import { avatarStyleIds, type AvatarStyleId } from './avatar-styles';
 import { eq } from 'drizzle-orm';
 import { users } from '@/lib/db/schema/auth-schema';
 import { staffProfiles } from '@/lib/db/schema/staff-schema';
@@ -21,7 +22,7 @@ export function validateOnboarding(input: OnboardingInput) {
   validateProfile({ dob: input.dobUndisclosed ? null : input.dob, sex: input.sexUndisclosed ? null : input.sex });
 }
 export function dicebearAvatar(style: string, seed: string) {
-  if (!['notionists', 'lorelei', 'shapes'].includes(style) || !/^[a-zA-Z0-9_-]{1,100}$/.test(seed))
+  if (!avatarStyleIds.includes(style as AvatarStyleId) || !/^[a-zA-Z0-9_-]{1,100}$/.test(seed))
     throw new StaffError(422, 'Choose an avatar from the library');
   return `https://api.dicebear.com/10.x/${style}/svg?seed=${encodeURIComponent(seed)}`;
 }

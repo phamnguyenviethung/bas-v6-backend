@@ -1,6 +1,7 @@
 import { Elysia, status, t } from 'elysia';
 import { authorized } from '@/lib/auth-guard';
 import { Role } from '@/lib/auth';
+import { getModerationAnalytics, moderationAnalyticsSchema } from './analytics.service';
 import { confessionPageSchema, confessionSchema, statusActorSchema } from './confession.schema';
 import { MAX_BULK_APPROVAL_SIZE, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
 import {
@@ -34,6 +35,21 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     ModerationPage: confessionPageSchema,
     ConfessionHistory: historySchema
   })
+  .get(
+    '/analytics',
+    ({ query, session }) =>
+      getModerationAnalytics(
+        session.sub as string,
+        query.days === '1' ? 1 : query.days === '15' ? 15 : query.days === '30' ? 30 : 7
+      ),
+    {
+      query: t.Object({
+        days: t.Optional(t.Union([t.Literal('1'), t.Literal('7'), t.Literal('15'), t.Literal('30')]))
+      }),
+      response: moderationAnalyticsSchema,
+      detail: { summary: 'Get team and personal moderation analytics', tags: ['Moderation'] }
+    }
+  )
   .get('/summary', () => getModerationSummary(), {
     response: t.Object({
       total: t.Number(),

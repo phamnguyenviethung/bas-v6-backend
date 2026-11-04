@@ -1,3 +1,4 @@
+import { avatarStyleIds } from '@/modules/staff/avatar-styles';
 import { expect, test } from 'bun:test';
 import { dicebearAvatar, validateOnboarding } from '@/modules/staff/onboarding.service';
 import {
@@ -93,4 +94,9 @@ test('avatar uploads use the configured user folder and verify ownership plus Cl
     else process.env.CLOUDINARY_AVATAR_UPLOAD_FOLDER = original;
     resetCloudinaryState();
   }
+});
+
+test('onboarding supports the complete avatar catalogue', () => {
+  expect(avatarStyleIds).toHaveLength(61);
+  for (const style of avatarStyleIds) expect(dicebearAvatar(style, 'opaque-seed')).toContain(`/10.x/${style}/svg`);
 });
