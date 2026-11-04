@@ -10,7 +10,7 @@ WORKDIR /app
 FROM base AS deps
 COPY package.json bun.lock ./
 ENV NODE_ENV=production
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
 # ============================================
 # Production
