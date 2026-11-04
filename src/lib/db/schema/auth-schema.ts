@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { pgTable, text, timestamp, boolean, index } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, boolean, index, uniqueIndex } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: text('id').primaryKey(),
@@ -61,7 +61,10 @@ export const accounts = pgTable(
       .$onUpdate(() => /* @__PURE__ */ new Date())
       .notNull()
   },
-  (table) => [index('accounts_userId_idx').on(table.userId)]
+  (table) => [
+    index('accounts_userId_idx').on(table.userId),
+    uniqueIndex('accounts_provider_account_uidx').on(table.providerId, table.accountId)
+  ]
 );
 
 export const verifications = pgTable(
@@ -84,6 +87,8 @@ export const jwkss = pgTable('jwkss', {
   id: text('id').primaryKey(),
   publicKey: text('public_key').notNull(),
   privateKey: text('private_key').notNull(),
+  alg: text('alg'),
+  crv: text('crv'),
   createdAt: timestamp('created_at').notNull(),
   expiresAt: timestamp('expires_at')
 });
@@ -94,14 +99,14 @@ export const usersRelations = relations(users, ({ many }) => ({
 }));
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
-  users: one(users, {
+  user: one(users, {
     fields: [sessions.userId],
     references: [users.id]
   })
 }));
 
 export const accountsRelations = relations(accounts, ({ one }) => ({
-  users: one(users, {
+  user: one(users, {
     fields: [accounts.userId],
     references: [users.id]
   })

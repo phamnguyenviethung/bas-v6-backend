@@ -181,6 +181,7 @@ describe('createConfession — persistence', () => {
     const created = await createConfession({ content: VALID_CONTENT, media: [], fingerprint: fp });
 
     expect(created.mediaCount).toBe(0);
+    expect(created.status).toBe('pending');
     expect(created.media).toEqual([]);
     expect(created.visitorId).toBe('v1');
     expect(created.ipHash).toBe('h1');
@@ -191,7 +192,7 @@ describe('createConfession — persistence', () => {
     expect(dbState.insertedHistory[0]).toMatchObject({
       confessionId: created.id,
       fromStatus: null,
-      toStatus: created.status,
+      toStatus: 'pending',
       changedBy: null
     });
   });
@@ -236,6 +237,7 @@ describe('listConfessions', () => {
   const row = (id: string, createdAt: Date) => ({
     id,
     createdAt,
+    cursorCreatedAt: createdAt.toISOString(),
     status: 'published',
     media: []
   });
@@ -256,6 +258,14 @@ describe('listConfessions', () => {
     const out = await listConfessions({ limit: 2 });
     expect(out.items).toHaveLength(2);
     expect(out.nextCursor).toBeTypeOf('string');
+  });
+
+  test('keeps full timestamp precision in the cursor without exposing the extra field on items', async () => {
+    const cursorCreatedAt = '2024-01-02T00:00:00.123456Z';
+    dbState.findMany = [{ ...row('2', new Date(cursorCreatedAt)), cursorCreatedAt }, row('1', new Date('2024-01-01'))];
+    const page = await listConfessions({ limit: 1 });
+    expect(Buffer.from(page.nextCursor!, 'base64url').toString('utf8')).toBe(`${cursorCreatedAt}|2`);
+    expect(page.items[0]).not.toHaveProperty('cursorCreatedAt');
   });
 
   test('clamps limit below 1 up to 1', async () => {

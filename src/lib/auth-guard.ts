@@ -1,15 +1,16 @@
-import { Role } from '@/lib/auth';
+import { auth, Role } from '@/lib/auth';
+import { resolveRequestSession, sessionHasRole } from './session-resolver';
+import type { ResolvedSession } from './session-resolver';
+import { loadStaffAccess } from './staff-access';
 import { Elysia, status } from 'elysia';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 
-export type AuthSession = JWTPayload & {
-  role?: Role | string;
-};
+export type AuthSession = ResolvedSession;
 
 const BASE_URL = process.env.BETTER_AUTH_URL || 'http://localhost:3344';
 const JWKS = createRemoteJWKSet(new URL(`${BASE_URL}/api/auth/jwks`));
 
-export const getSessionFromBearer = async (request: Request): Promise<AuthSession | null> => {
+export const getSessionFromBearer = async (request: Request): Promise<JWTPayload | null> => {
   const authHeader = request.headers.get('authorization');
   if (!authHeader?.startsWith('Bearer ')) return null;
 
@@ -21,14 +22,31 @@ export const getSessionFromBearer = async (request: Request): Promise<AuthSessio
       audience: BASE_URL
     });
 
-    return payload as AuthSession;
+    return payload;
   } catch {
     return null;
   }
 };
 
+const requestSessions = new WeakMap<Request, Promise<AuthSession | null>>();
+const getRequestSession = (request: Request) => {
+  let session = requestSessions.get(request);
+  if (!session) {
+    session = resolveRequestSession(request, {
+      webSession: (headers) => auth.api.getSession({ headers }),
+      jwtSession: async (incoming) => {
+        const jwt = await getSessionFromBearer(incoming);
+        return jwt?.sub ? { sub: jwt.sub } : null;
+      },
+      staffAccess: loadStaffAccess
+    });
+    requestSessions.set(request, session);
+  }
+  return session;
+};
+
 const resolveSession = async (request: Request) => {
-  const session = await getSessionFromBearer(request);
+  const session = await getRequestSession(request);
   if (!session) throw new Error('Authenticated guard resolved without a valid session');
   return session;
 };
@@ -37,7 +55,7 @@ export const authenticated = () =>
   new Elysia({ name: 'auth.guard.authenticated' })
     .guard({
       beforeHandle: async ({ request }) => {
-        const session = await getSessionFromBearer(request);
+        const session = await getRequestSession(request);
         if (!session) return status(401, { message: 'Unauthorized' });
       }
     })
@@ -52,7 +70,7 @@ export const authorized = (...roles: Role[]) =>
   new Elysia({ name: `auth.guard.authorized.${roles.join('.')}` })
     .use(authenticated())
     .onBeforeHandle(({ session }) => {
-      if (!session.role || !roles.includes(session.role as Role)) {
+      if (!sessionHasRole(session, roles)) {
         return status(403, { message: 'Forbidden' });
       }
     })

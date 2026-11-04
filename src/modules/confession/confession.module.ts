@@ -14,6 +14,8 @@ import {
 import { extractFingerprint, RateLimitError } from './confession.tracking';
 import { confessionSchema, confessionPageSchema, uploadSignatureSchema } from './confession.schema';
 import { CONFESSION_STATUSES, CONTENT_MIN, MAX_MEDIA, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
+import { Role } from '@/lib/auth';
+import { sessionHasRole } from '@/lib/session-resolver';
 
 /** Validation union over every confession status, from the shared list. */
 const statusSchema = t.Union(CONFESSION_STATUSES.map((s) => t.Literal(s)));
@@ -137,12 +139,18 @@ const privateRoutes = new Elysia({ name: 'modules.confession.private', detail: {
         status: statusSchema,
         reason: t.Optional(t.String({ maxLength: STATUS_REASON_MAX }))
       }),
+      beforeHandle: ({ session }) => {
+        if (!sessionHasRole(session, [Role.STAFF, Role.ADMIN])) return status(403, { message: 'Forbidden' });
+      },
       detail: { summary: 'Change a confession status', tags: ['Confession'] }
     }
   )
 
   // Status-change history for a confession, newest first.
   .get('/:id/history', ({ params }) => getConfessionStatusHistory(params.id), {
+    beforeHandle: ({ session }) => {
+      if (!sessionHasRole(session, [Role.STAFF, Role.ADMIN])) return status(403, { message: 'Forbidden' });
+    },
     params: t.Object({ id: t.String({ minLength: 1 }) }),
     detail: { summary: 'List a confession status-change history', tags: ['Confession'] }
   });

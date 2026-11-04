@@ -1,0 +1,91 @@
+import { Elysia, status, t } from 'elysia';
+import { authorized } from '@/lib/auth-guard';
+import { Role } from '@/lib/auth';
+import { confessionPageSchema, confessionSchema } from './confession.schema';
+import { MAX_BULK_APPROVAL_SIZE, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
+import {
+  approveConfessions,
+  ConfessionError,
+  getConfessionStatusHistory,
+  getModerationConfession,
+  getModerationSummary,
+  listConfessions,
+  updateConfessionStatus
+} from './confession.service';
+
+const statusSchema = confessionSchema.properties.status;
+export const historySchema = t.Object({
+  id: t.String(),
+  confessionId: t.String(),
+  fromStatus: t.Nullable(statusSchema),
+  toStatus: statusSchema,
+  changedBy: t.Nullable(t.String()),
+  reason: t.Nullable(t.String()),
+  createdAt: t.Date()
+});
+export const moderationModule = new Elysia({ name: 'modules.moderation', prefix: '/admin/confessions' })
+  .onError(({ error }) => {
+    if (error instanceof ConfessionError) return status(error.status, { message: error.message });
+  })
+  .use(authorized(Role.STAFF, Role.ADMIN))
+  .model({
+    ModerationConfession: confessionSchema,
+    ModerationPage: confessionPageSchema,
+    ConfessionHistory: historySchema
+  })
+  .get('/summary', () => getModerationSummary(), {
+    response: t.Object({
+      total: t.Number(),
+      pending: t.Number(),
+      published: t.Number(),
+      hidden: t.Number(),
+      rejected: t.Number()
+    }),
+    detail: { summary: 'Get moderation totals', tags: ['Moderation'] }
+  })
+  .get(
+    '/',
+    ({ query }) =>
+      listConfessions({
+        cursor: query.cursor,
+        limit: query.limit,
+        moderation: { status: query.status, search: query.search }
+      }),
+    {
+      query: t.Object({
+        cursor: t.Optional(t.String()),
+        limit: t.Optional(t.Integer({ minimum: 1, maximum: MAX_PAGE_SIZE })),
+        status: t.Optional(statusSchema),
+        search: t.Optional(t.String({ maxLength: 300 }))
+      }),
+      response: 'ModerationPage',
+      detail: { summary: 'List all confession statuses for moderation', tags: ['Moderation'] }
+    }
+  )
+  .post('/approve', ({ body, session }) => approveConfessions(body.ids, session.sub as string), {
+    body: t.Object({
+      ids: t.Array(t.String({ minLength: 1 }), { minItems: 1, maxItems: MAX_BULK_APPROVAL_SIZE, uniqueItems: true })
+    }),
+    response: t.Object({ approvedIds: t.Array(t.String()) }),
+    detail: { summary: 'Approve and publish a selection of pending confessions', tags: ['Moderation'] }
+  })
+  .get('/:id', ({ params }) => getModerationConfession(params.id), {
+    params: t.Object({ id: t.String({ minLength: 1 }) }),
+    response: 'ModerationConfession',
+    detail: { summary: 'Open a confession for moderation', tags: ['Moderation'] }
+  })
+  .patch(
+    '/:id/status',
+    ({ params, body, session }) => updateConfessionStatus({ id: params.id, ...body, changedBy: session.sub as string }),
+    {
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
+      body: t.Object({ status: statusSchema, reason: t.Optional(t.String({ maxLength: STATUS_REASON_MAX })) }),
+      response: 'ModerationConfession',
+      detail: { summary: 'Update a confession status', tags: ['Moderation'] }
+    }
+  )
+  .get('/:id/history', ({ params }) => getConfessionStatusHistory(params.id), {
+    params: t.Object({ id: t.String({ minLength: 1 }) }),
+    response: t.Array(historySchema),
+    detail: { summary: 'Read confession moderation history', tags: ['Moderation'] }
+  });

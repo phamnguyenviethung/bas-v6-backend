@@ -39,6 +39,8 @@ export interface DbState {
   insertedHistory: any[];
   /** Captures the values passed to tx.update(table).set(...). */
   updatedConfession: any | null;
+  updateWhere: unknown;
+  updateRows: { id: string }[] | null;
   /** Rows returned by db.query.confessionStatusHistory.findMany. */
   historyRows: any[];
 }
@@ -53,6 +55,8 @@ export const dbState: DbState = {
   insertedMedia: null,
   insertedHistory: [],
   updatedConfession: null,
+  updateWhere: null,
+  updateRows: null,
   historyRows: []
 };
 
@@ -67,6 +71,8 @@ export const resetDbState = () => {
   dbState.insertedMedia = null;
   dbState.insertedHistory = [];
   dbState.updatedConfession = null;
+  dbState.updateWhere = null;
+  dbState.updateRows = null;
   dbState.historyRows = [];
 };
 
@@ -76,6 +82,10 @@ export const resetDbState = () => {
 // the confession. `update(...).set(...).where().returning()` captures the patch.
 const recordInsert = (vals: any) => {
   if (Array.isArray(vals)) {
+    if (vals[0] && 'toStatus' in vals[0]) {
+      dbState.insertedHistory.push(...vals);
+      return vals;
+    }
     dbState.insertedMedia = vals;
     return vals.map((value) => ({ createdAt: new Date(), ...value }));
   }
@@ -99,9 +109,10 @@ const makeTx = () => ({
     set: (vals: any) => {
       dbState.updatedConfession = vals;
       return {
-        where: (_cond: unknown) => ({
-          returning: async () => [{ ...vals }]
-        })
+        where: (cond: unknown) => {
+          dbState.updateWhere = cond;
+          return { returning: async () => dbState.updateRows ?? [{ ...vals }] };
+        }
       };
     }
   })
@@ -122,10 +133,10 @@ const runRelational = (args: any, rows: any) => {
 const fakeDb = {
   query: {
     confessions: {
-      findMany: async (args: unknown) => {
+      findMany: mock(async (args: unknown) => {
         if (dbState.findManyError) throw dbState.findManyError;
         return runRelational(args, dbState.findMany);
-      },
+      }),
       findFirst: async (args: unknown) => runRelational(args, dbState.findFirst)
     },
     confessionStatusHistory: {
@@ -257,12 +268,23 @@ const testGuard = (name: string) =>
 // (auth-guard.ts), so routes reading `session.sub` work under test.
 const authenticatedGuard = () =>
   testGuard('test.auth.guard.authenticated')
-    .resolve(() => ({ session: { sub: 'test-user' } }))
+    .resolve(({ request }) => ({
+      session: {
+        sub: 'test-user',
+        roles: (request.headers.get('x-test-role') ?? 'admin').split(',').map((role) => role.trim())
+      }
+    }))
     .as('scoped');
 
 mock.module('@/lib/auth-guard', () => ({
   authenticated: authenticatedGuard,
-  authorized: (..._roles: unknown[]) => testGuard('test.auth.guard.authorized').as('scoped')
+  authorized: (...roles: string[]) =>
+    new Elysia({ name: 'test.auth.guard.authorized.' + roles.join('.') })
+      .use(authenticatedGuard())
+      .onBeforeHandle(({ session }) => {
+        if (!session.roles.some((role) => roles.includes(role))) return status(403, { message: 'Forbidden' });
+      })
+      .as('scoped')
 }));
 
 // =========================================================================
