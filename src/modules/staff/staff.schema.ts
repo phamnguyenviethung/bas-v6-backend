@@ -3,6 +3,7 @@ import { t } from 'elysia';
 export const profilePatchSchema = t.Object(
   {
     nickname: t.Optional(t.Nullable(t.String({ maxLength: 80 }))),
+    description: t.Optional(t.Nullable(t.String({ maxLength: 1000 }))),
     generation: t.Optional(t.Nullable(t.Integer({ minimum: 1, maximum: 2147483647 }))),
     dob: t.Optional(t.Nullable(t.String({ format: 'date' }))),
     sex: t.Optional(t.Nullable(t.Union([t.Literal('male'), t.Literal('female'), t.Literal('other')]))),
@@ -23,6 +24,11 @@ export const roleSchema = t.Object({
 export const staffProfileSchema = t.Object({
   userId: t.String(),
   nickname: t.Nullable(t.String()),
+  description: t.Nullable(t.String()),
+  onboardingCompleted: t.Boolean(),
+  onboardingCompletedAt: t.Nullable(t.Date()),
+  dobUndisclosed: t.Boolean(),
+  sexUndisclosed: t.Boolean(),
   generation: t.Nullable(t.Integer()),
   dob: t.Nullable(t.String({ format: 'date' })),
   sex: t.Nullable(t.Union([t.Literal('male'), t.Literal('female'), t.Literal('other')])),
@@ -82,3 +88,37 @@ export const listStaffQuerySchema = t.Object(
   { additionalProperties: false }
 );
 export type ListStaffQuery = typeof listStaffQuerySchema.static;
+
+export const importStaffSchema = t.Object(
+  { emails: t.Array(t.String({ format: 'email', maxLength: 320 }), { minItems: 1, maxItems: 100 }) },
+  { additionalProperties: false }
+);
+export const importStaffResultSchema = t.Object({ imported: t.Array(t.String()), skipped: t.Array(t.String()) });
+export const onboardingSchema = t.Object(
+  {
+    name: t.String({ minLength: 1, maxLength: 200 }),
+    nickname: t.String({ minLength: 1, maxLength: 80 }),
+    description: t.Optional(t.Nullable(t.String({ maxLength: 1000 }))),
+    dob: t.Nullable(t.String({ format: 'date' })),
+    sex: t.Nullable(t.Union([t.Literal('male'), t.Literal('female'), t.Literal('other')])),
+    dobUndisclosed: t.Boolean(),
+    sexUndisclosed: t.Boolean(),
+    avatar: t.Union([
+      t.Object(
+        {
+          kind: t.Literal('dicebear'),
+          style: t.Union([t.Literal('notionists'), t.Literal('lorelei'), t.Literal('shapes')]),
+          seed: t.String({ minLength: 1, maxLength: 100, pattern: '^[a-zA-Z0-9_-]+$' })
+        },
+        { additionalProperties: false }
+      ),
+      t.Object(
+        { kind: t.Literal('upload'), publicId: t.String({ minLength: 1, maxLength: 500 }) },
+        { additionalProperties: false }
+      ),
+      t.Object({ kind: t.Literal('existing') }, { additionalProperties: false })
+    ])
+  },
+  { additionalProperties: false }
+);
+export type OnboardingInput = typeof onboardingSchema.static;

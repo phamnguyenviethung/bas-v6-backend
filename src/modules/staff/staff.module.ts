@@ -1,8 +1,22 @@
 import { Elysia, status, t } from 'elysia';
 import { authenticated, authorized } from '@/lib/auth-guard';
 import { Role } from '@/lib/staff-access';
-import { createStaff, deleteStaff, getStaff, listStaff, setStaffRoles, StaffError, updateStaff } from './staff.service';
 import {
+  createStaff,
+  importStaff,
+  deleteStaff,
+  getStaff,
+  listStaff,
+  setStaffRoles,
+  StaffError,
+  updateStaff
+} from './staff.service';
+import { completeOnboarding } from './onboarding.service';
+import { uploadStaffAvatar, AVATAR_MAX_BYTES } from './staff-avatar.service';
+import {
+  importStaffSchema,
+  importStaffResultSchema,
+  onboardingSchema,
   createStaffSchema,
   listStaffQuerySchema,
   roleIdsSchema,
@@ -25,6 +39,11 @@ const adminRoutes = new Elysia({ name: 'modules.staff.admin' })
     params: id,
     response: wrappedStaffSchema,
     detail: { summary: 'Get staff', tags: ['Staff'] }
+  })
+  .post('/import', ({ body, session }) => importStaff(body.emails, session.sub), {
+    body: importStaffSchema,
+    response: importStaffResultSchema,
+    detail: { summary: 'Import staff from email addresses for Google login', tags: ['Staff'] }
   })
   .post('/', ({ body, session }) => createStaff(body, session.sub), {
     body: createStaffSchema,
@@ -58,7 +77,30 @@ export const staffModule = new Elysia({ name: 'modules.staff', prefix: '/staff' 
   .model({ StaffUser: staffUserSchema, StaffProfile: staffProfileSchema, StaffRole: roleSchema })
   .use(
     new Elysia({ name: 'modules.staff.current' })
-      .use(authenticated())
+      .use(authenticated({ allowIncompleteOnboarding: true }))
+      .post('/me/onboarding', ({ body, session }) => completeOnboarding(session.sub, body), {
+        body: onboardingSchema,
+        response: wrappedStaffSchema,
+        detail: { summary: 'Complete staff onboarding once', tags: ['Staff'] }
+      })
+      .post(
+        '/me/avatar',
+        ({ body, session }) =>
+          session.onboardingCompleted
+            ? status(409, { message: 'Onboarding is already complete' })
+            : uploadStaffAvatar(session.sub, body.file),
+        {
+          type: 'multipart/form-data',
+          body: t.Object({
+            file: t.File({ type: ['image/jpeg', 'image/png', 'image/webp'], maxSize: AVATAR_MAX_BYTES })
+          }),
+          response: {
+            200: t.Object({ publicId: t.String(), url: t.String() }),
+            409: t.Object({ message: t.String() })
+          },
+          detail: { summary: 'Upload an onboarding avatar', tags: ['Staff'] }
+        }
+      )
       .get('/me', ({ session }) => getStaff(session.sub), {
         response: wrappedStaffSchema,
         detail: { summary: 'Get current active staff profile and live roles', tags: ['Staff'] }

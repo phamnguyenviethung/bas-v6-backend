@@ -11,6 +11,11 @@ export const staffProfiles = pgTable(
       .primaryKey()
       .references(() => users.id, { onDelete: 'cascade' }),
     nickname: text('nickname'),
+    description: text('description'),
+    onboardingCompleted: boolean('onboarding_completed').default(false).notNull(),
+    onboardingCompletedAt: timestamp('onboarding_completed_at'),
+    dobUndisclosed: boolean('dob_undisclosed').default(false).notNull(),
+    sexUndisclosed: boolean('sex_undisclosed').default(false).notNull(),
     generation: integer('generation'),
     dob: date('dob', { mode: 'string' }),
     sex: text('sex').$type<StaffSex>(),

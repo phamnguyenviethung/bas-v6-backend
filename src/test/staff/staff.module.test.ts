@@ -12,6 +12,11 @@ const user = {
   profile: {
     userId: 'u1',
     nickname: null,
+    description: null,
+    onboardingCompleted: true,
+    onboardingCompletedAt: at,
+    dobUndisclosed: true,
+    sexUndisclosed: true,
     generation: null,
     dob: null,
     sex: null,
@@ -23,6 +28,7 @@ const user = {
   roles: []
 };
 const calls = {
+  importStaff: mock(async (_emails: string[], _actor: string) => ({ imported: ['new@example.test'], skipped: [] })),
   listStaff: mock(async (_query: unknown) => ({ users: [user], total: 1, limit: 20, offset: 0 })),
   getStaff: mock(async (_id: string) => ({ user })),
   createStaff: mock(async (_body: unknown, _actor: string) => ({ user })),
@@ -30,7 +36,13 @@ const calls = {
   setStaffRoles: mock(async (_id: string, _roles: string[], _actor: string) => ({ user })),
   deleteStaff: mock(async (_id: string, _actor: string) => ({ success: true }))
 };
-mock.module('@/modules/staff/staff.service', () => ({ ...calls, StaffError }));
+mock.module('@/modules/staff/staff.service', () => ({
+  ...calls,
+  StaffError,
+  staffTransaction: async () => {
+    throw new Error('Not used in route mocks');
+  }
+}));
 const { staffModule } = await import('@/modules/staff/staff.module');
 beforeEach(() => Object.values(calls).forEach((fn) => fn.mockClear()));
 const call = (path: string, method = 'GET', body?: unknown, role = 'admin', authenticated = true) =>

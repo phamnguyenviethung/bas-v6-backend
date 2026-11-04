@@ -1,4 +1,4 @@
-export type ResolvedSession = { sub: string; roles: string[] };
+export type ResolvedSession = { sub: string; roles: string[]; onboardingCompleted: boolean };
 
 type Dependencies = {
   webSession: (headers: Headers) => Promise<{ user: { id: string } } | null>;

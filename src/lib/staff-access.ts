@@ -8,7 +8,7 @@ export enum Role {
 }
 export async function loadStaffAccess(userId: string) {
   const [profile] = await db
-    .select({ isActive: staffProfiles.isActive })
+    .select({ isActive: staffProfiles.isActive, onboardingCompleted: staffProfiles.onboardingCompleted })
     .from(staffProfiles)
     .where(eq(staffProfiles.userId, userId));
   if (!profile?.isActive) return null;
@@ -17,5 +17,5 @@ export async function loadStaffAccess(userId: string) {
     .from(staffRoles)
     .innerJoin(roles, eq(staffRoles.roleId, roles.id))
     .where(eq(staffRoles.userId, userId));
-  return { sub: userId, roles: assigned.map((role) => role.code) };
+  return { sub: userId, onboardingCompleted: profile.onboardingCompleted, roles: assigned.map((role) => role.code) };
 }

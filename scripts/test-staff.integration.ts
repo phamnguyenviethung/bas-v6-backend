@@ -186,6 +186,90 @@ try {
       })
     );
   check((await call('/staff/me')).status === 200, 'Current staff endpoint is accessible');
+  const adminOnboarding = {
+    name: 'Admin Onboarded',
+    nickname: 'Admin',
+    description: 'Workspace administrator',
+    dob: null,
+    sex: null,
+    dobUndisclosed: true,
+    sexUndisclosed: true,
+    avatar: { kind: 'existing' }
+  };
+  check((await call('/staff/')).status === 403, 'Unboarded admin cannot access management APIs');
+  check((await call('/admin/confessions/summary')).status === 403, 'Unboarded admin cannot access moderation');
+  check(
+    (await call('/staff/me/onboarding', 'POST', { ...adminOnboarding, nickname: '   ' })).status === 422,
+    'Onboarding rejects blank nickname'
+  );
+  check(
+    (await call('/staff/me/onboarding', 'POST', { ...adminOnboarding, roleIds: ['role-staff'] })).status === 200 &&
+      (await service.getStaff(admin.id)).user.roles[0]?.code === 'admin',
+    'Onboarding cannot assign roles'
+  );
+  const completedAdmin = await call('/staff/me/onboarding', 'POST', adminOnboarding);
+  check(completedAdmin.status === 200, 'Unboarded admin can complete own onboarding');
+  const adminProfile = (await service.getStaff(admin.id)).user;
+  check(
+    adminProfile.profile.onboardingCompleted && adminProfile.profile.onboardingCompletedAt !== null,
+    'Completion flag and time persist'
+  );
+  check(
+    adminProfile.profile.description === adminOnboarding.description &&
+      adminProfile.profile.dob === null &&
+      adminProfile.profile.dobUndisclosed,
+    'Description and explicit privacy choices persist'
+  );
+  const repeated = await call('/staff/me/onboarding', 'POST', {
+    ...adminOnboarding,
+    name: 'Should not replace',
+    nickname: 'Other'
+  });
+  check(
+    repeated.status === 200 && (await service.getStaff(admin.id)).user.name === adminOnboarding.name,
+    'Retrying completed onboarding cannot overwrite the profile'
+  );
+  check(
+    (await service.getStaff(admin.id)).user.profile.onboardingCompletedAt?.getTime() ===
+      adminProfile.profile.onboardingCompletedAt?.getTime(),
+    'Completion timestamp does not roll on retries'
+  );
+  const importedResponse = await call('/staff/import', 'POST', {
+    emails: ['new-import@example.test', 'NEW-IMPORT@example.test', staff.email]
+  });
+  check(importedResponse.status === 200, 'Admin can import staff with only email addresses');
+  const importedResult = (await importedResponse.json()) as { imported: string[]; skipped: string[] };
+  check(
+    importedResult.imported.length === 1 && importedResult.skipped.length === 1,
+    'Import deduplicates and skips existing staff'
+  );
+  const importedIdentity = (
+    await sqlClient.query('select id,name from users where email=$1', ['new-import@example.test'])
+  ).rows[0];
+  const importedUser = (await service.getStaff(importedIdentity.id)).user;
+  check(
+    importedUser.name === 'new-import@example.test' &&
+      !importedUser.profile.onboardingCompleted &&
+      importedUser.roles[0]?.code === 'staff',
+    'Imported user has default staff role and incomplete onboarding'
+  );
+  check(
+    (await sqlClient.query('select * from accounts where user_id=$1', [importedIdentity.id])).rowCount === 0,
+    'Email import creates no password or fabricated Google account'
+  );
+  check(
+    (await call('/staff/import', 'POST', { emails: ['bad-email'] })).status === 422,
+    'Invalid import is rejected before any insert'
+  );
+  check(
+    (
+      await call('/staff/import', 'POST', {
+        emails: Array.from({ length: 101 }, (_, i) => `too-many-${i}@example.test`)
+      })
+    ).status === 422,
+    'Import is limited to 100 email addresses'
+  );
+
   check((await call('/staff/')).status === 200, 'Admin can list staff');
   check((await call('/roles/')).status === 200, 'Admin can list roles');
   check((await call('/staff/', 'GET', undefined, '')).status === 401, 'Anonymous staff access rejected');
@@ -194,6 +278,44 @@ try {
     returnHeaders: true
   });
   const staffCookie = cookies(staffLogin.headers);
+  check(
+    (await call('/admin/confessions/summary', 'GET', undefined, staffCookie)).status === 403,
+    'Unboarded staff cannot access workspace APIs'
+  );
+  check(
+    (await call('/staff/me', 'GET', undefined, staffCookie)).status === 200,
+    'Unboarded staff can read own profile'
+  );
+  const staffOnboarding = await call(
+    '/staff/me/onboarding',
+    'POST',
+    {
+      name: 'Staff Onboarded',
+      nickname: 'Staff',
+      description: null,
+      dob: '2000-02-29',
+      sex: 'other',
+      dobUndisclosed: false,
+      sexUndisclosed: false,
+      avatar: { kind: 'dicebear', style: 'notionists', seed: 'integration-avatar' }
+    },
+    staffCookie
+  );
+  check(staffOnboarding.status === 200, 'Staff can complete onboarding with a DiceBear avatar');
+  const onboardedStaff = (await service.getStaff(staff.id)).user;
+  check(
+    onboardedStaff.image === 'https://api.dicebear.com/10.x/notionists/svg?seed=integration-avatar',
+    'DiceBear image URL is generated by the server'
+  );
+  check(
+    onboardedStaff.profile.dob === '2000-02-29' && onboardedStaff.profile.sex === 'other',
+    'Disclosed demographic values persist'
+  );
+  check(
+    (await call('/staff/me/avatar', 'POST', undefined, staffCookie)).status !== 200,
+    'Completed onboarding cannot upload another avatar'
+  );
+
   check((await call('/staff/', 'GET', undefined, staffCookie)).status === 403, 'Staff cookie cannot manage staff');
   // Real PostgreSQL + authenticated HTTP coverage for moderation metadata and live nicknames.
   await service.updateStaff(staff.id, { profile: { nickname: ' Mây ' } }, admin.id);
@@ -318,7 +440,10 @@ try {
   check((await jwtCall()).status === 200, 'Existing JWT immediately receives newly assigned live permissions');
   check((await loadStaffAccess(staff.id))?.roles.length === 2, 'Multiple live roles applied');
   const list = await service.listStaff({ roleId: staffRole, limit: 20 });
-  check(list.total === 1 && list.users.length === 1, 'Role filtering does not duplicate people');
+  check(
+    list.total === 2 && list.users.length === 2 && new Set(list.users.map((user) => user.id)).size === 2,
+    'Role filtering does not duplicate people'
+  );
   await assert.rejects(() => service.setStaffRoles(staff.id, [staffRole, staffRole], admin.id));
   checks++;
   await assert.rejects(() => service.setStaffRoles(staff.id, ['missing-role'], admin.id));
@@ -333,9 +458,10 @@ try {
   await assert.rejects(() => roleService.deleteRole(adminRole, admin.id));
   checks++;
   const custom = (await roleService.createRole({ code: 'helper', name: 'Helper' }, admin.id)).role;
-  const googleOnly = (
-    await service.createStaff({ name: 'Google Staff', email: 'google@example.test', roleIds: [custom.id] }, admin.id)
-  ).user;
+  await service.importStaff(['google@example.test'], admin.id);
+  const googleId = (await sqlClient.query('select id from users where email=$1', ['google@example.test'])).rows[0].id;
+  await service.setStaffRoles(googleId, [custom.id], admin.id);
+  const googleOnly = (await service.getStaff(googleId)).user;
   check(
     (await sqlClient.query('select * from accounts where user_id=$1', [googleOnly.id])).rowCount === 0,
     'Google-only staff has no credential account'

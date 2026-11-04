@@ -266,11 +266,12 @@ const testGuard = (name: string) =>
 
 // `authenticated` also resolves a fake session, mirroring the real guard
 // (auth-guard.ts), so routes reading `session.sub` work under test.
-const authenticatedGuard = () =>
+const authenticatedGuard = (_options?: { allowIncompleteOnboarding?: boolean }) =>
   testGuard('test.auth.guard.authenticated')
     .resolve(({ request }) => ({
       session: {
         sub: 'test-user',
+        onboardingCompleted: true,
         roles: (request.headers.get('x-test-role') ?? 'admin').split(',').map((role) => role.trim())
       }
     }))

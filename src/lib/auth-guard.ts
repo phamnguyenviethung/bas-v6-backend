@@ -51,12 +51,14 @@ const resolveSession = async (request: Request) => {
   return session;
 };
 
-export const authenticated = () =>
-  new Elysia({ name: 'auth.guard.authenticated' })
+export const authenticated = ({ allowIncompleteOnboarding = false }: { allowIncompleteOnboarding?: boolean } = {}) =>
+  new Elysia({ name: `auth.guard.authenticated.${allowIncompleteOnboarding ? 'onboarding' : 'complete'}` })
     .guard({
       beforeHandle: async ({ request }) => {
         const session = await getRequestSession(request);
         if (!session) return status(401, { message: 'Unauthorized' });
+        if (!allowIncompleteOnboarding && !session.onboardingCompleted)
+          return status(403, { code: 'ONBOARDING_REQUIRED', message: 'Complete onboarding to access this workspace' });
       }
     })
     .resolve(async ({ request }) => ({

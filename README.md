@@ -100,3 +100,26 @@ The following migration adds profiles/roles, backfills all existing users and co
 preserves effective account bans and account/password rows, and deletes old sessions. Staff with no legacy role
 remain without roles. The last migration enforces unique provider/account identities. Review a backup first;
 apply the schema before deploying the coordinated backend/dashboard change. Existing sessions require login again.
+
+## Required dashboard onboarding
+
+Run `bun run db:migrate` before deploying. Existing profiles and new accounts start with
+`onboardingCompleted=false`; every user (including administrators) completes onboarding once.
+Authentication still works, and `GET /api/staff/me` is available, but workspace APIs return
+`403` with `code: ONBOARDING_REQUIRED` until completion. The flag is checked live for cookies and JWTs.
+
+- `POST /api/staff/me/onboarding`: save required full name/nickname, optional description (1,000 characters),
+  optional avatar and birth date/sex. Separate `dobUndisclosed` and `sexUndisclosed` booleans clear hidden values.
+  The name/profile/image/flag/timestamp are saved atomically. Valid retries return the completed profile without overwriting it.
+- `POST /api/staff/me/avatar`: authenticated multipart `file` upload for users still onboarding. Accept JPG,
+  PNG or WebP up to 5 MB, validate the image signature, and store a normalized 512×512 WebP in Cloudinary.
+  Completion verifies the uploaded asset's owner prefix and server-fetched metadata. The avatar folder is
+  configured with **`CLOUDINARY_AVATAR_UPLOAD_FOLDER`** (default `bas/staff-avatars`), with a per-user subfolder.
+  Reuse the existing `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` settings.
+- `POST /api/staff/import`: admin-only `{ emails: string[] }`, 1–100 emails. Trim/lowercase/deduplicate input,
+  skip existing identities and create Google-only staff accounts in one transaction. No password, invitation,
+  name, nickname or demographic fields are required for import. Users fill these in during onboarding.
+
+The onboarding body cannot grant roles, change the login email, enable accounts or mark somebody else complete.
+The admin staff editor intentionally cannot reset the completion flag. DiceBear selections use an allowlist of
+`notionists`, `lorelei` and `shapes`, with an opaque seed; uploaded avatars must belong to the current staff member.

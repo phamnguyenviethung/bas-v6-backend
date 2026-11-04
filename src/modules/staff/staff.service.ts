@@ -195,7 +195,14 @@ export async function updateStaff(id: string, input: UpdateStaffInput, actorId: 
     }
     if (Object.keys(identity).length) await tx.update(users).set(identity).where(eq(users.id, id));
     if (input.profile && Object.keys(input.profile).length)
-      await tx.update(staffProfiles).set(normalizeProfile(input.profile)!).where(eq(staffProfiles.userId, id));
+      await tx
+        .update(staffProfiles)
+        .set({
+          ...normalizeProfile(input.profile)!,
+          ...(input.profile.dob !== undefined ? { dobUndisclosed: input.profile.dob === null } : {}),
+          ...(input.profile.sex !== undefined ? { sexUndisclosed: input.profile.sex === null } : {})
+        })
+        .where(eq(staffProfiles.userId, id));
     return getStaff(id, tx);
   });
 }
@@ -224,3 +231,42 @@ export async function deleteStaff(id: string, actorId: string) {
   });
 }
 export { requireAdmin };
+
+/** Email-only Google allowlist import. Existing identities and their access are never changed. */
+export async function importStaff(emails: string[], actorId: string) {
+  if (!emails.length || emails.length > 100) throw new StaffError(422, 'Import 1–100 email addresses at a time');
+  const normalized = [...new Set(emails.map((email) => email.trim().toLowerCase()))];
+  if (normalized.some((email) => email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
+    throw new StaffError(422, 'Enter valid email addresses');
+  return staffTransaction(async (tx) => {
+    await requireAdmin(tx, actorId);
+    const [staffRole] = await tx.select().from(roles).where(eq(roles.code, 'staff'));
+    if (!staffRole) throw new StaffError(409, 'Default staff role is missing; run migrations');
+    const existing = await tx
+      .select({ email: users.email })
+      .from(users)
+      .where(inArray(sql<string>`lower(${users.email})`, normalized));
+    const existingEmails = new Set(existing.map((row) => row.email.toLowerCase()));
+    const imported: string[] = [],
+      skipped: string[] = [];
+    for (const email of normalized) {
+      if (existingEmails.has(email)) {
+        skipped.push(email);
+        continue;
+      }
+      const [created] = await tx
+        .insert(users)
+        .values({ id: crypto.randomUUID(), name: email, email })
+        .onConflictDoNothing({ target: users.email })
+        .returning({ id: users.id });
+      if (!created) {
+        skipped.push(email);
+        continue;
+      }
+      await tx.insert(staffProfiles).values({ userId: created.id });
+      await tx.insert(staffRoles).values({ userId: created.id, roleId: staffRole.id });
+      imported.push(email);
+    }
+    return { imported, skipped };
+  });
+}
