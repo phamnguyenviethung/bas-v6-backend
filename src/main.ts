@@ -6,11 +6,11 @@ import openapi, { fromTypes } from '@elysia/openapi';
 import { cors } from '@elysiajs/cors';
 import { Elysia } from 'elysia';
 import logger from './configs/logger.config';
-import { trustedOrigins } from './configs/origins.config';
+import { corsOrigins } from './configs/origins.config';
 import { moderationModule } from './modules/confession/moderation.module';
 
 const app = new Elysia()
-  .use(cors({ origin: trustedOrigins, credentials: true }))
+  .use(cors({ origin: corsOrigins, credentials: true }))
   .use(
     openapi({
       documentation: {
