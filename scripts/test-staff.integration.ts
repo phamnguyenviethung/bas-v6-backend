@@ -93,6 +93,7 @@ try {
   const { staffModule } = await import('../src/modules/staff/staff.module');
   const { rolesModule } = await import('../src/modules/roles/roles.module');
   const { moderationModule } = await import('../src/modules/confession/moderation.module');
+  const { categoryModule } = await import('../src/modules/confession-categories/category.module');
   const { confessionModule } = await import('../src/modules/confession/confession.module');
   const confessionService = await import('../src/modules/confession/confession.service');
   const { Elysia } = await import('elysia');
@@ -117,7 +118,9 @@ try {
   const app = new Elysia()
     .use(cors({ origin: ['http://localhost:5236', 'http://127.0.0.1:5236'], credentials: true }))
     .mount(auth.handler)
-    .group('/api', (api) => api.use(staffModule).use(rolesModule).use(moderationModule).use(confessionModule));
+    .group('/api', (api) =>
+      api.use(staffModule).use(rolesModule).use(moderationModule).use(confessionModule).use(categoryModule)
+    );
   authHandler = (request) => app.handle(request);
   function cookies(headers: Headers) {
     return headers
@@ -623,6 +626,34 @@ try {
   );
   await service.deleteStaff(racerA.id, admin.id);
   await service.deleteStaff(racerB.id, admin.id);
+  const categoryResponse = await call('/admin/confession-categories/', 'POST', {
+    name: 'Học tập',
+    description: 'Chia sẻ về học tập, thi cử và đời sống ở trường.'
+  });
+  check(categoryResponse.status === 201, 'Real admin cookie can create confession categories');
+  const category = ((await categoryResponse.json()) as { category: { id: string } }).category;
+  check((await call('/admin/confession-categories/')).status === 200, 'Real admin can list confession categories');
+  const fixtureId = crypto.randomUUID();
+  await sqlClient.query("insert into confessions(id,content,status) values($1,$2,'pending')", [
+    fixtureId,
+    'Mình muốn chia sẻ một chút về việc học gần đây. Cảm ơn các bạn đã cùng nhau ôn tập, động viên nhau trước kỳ thi. Mong mọi người luôn giữ sức khỏe và có thật nhiều niềm vui khi đến trường.'
+  ]);
+  check(
+    (await call(`/admin/confessions/${fixtureId}/categories`, 'PUT', { categoryIds: [category.id] })).status === 200,
+    'Real staff authorization supports manual assignment'
+  );
+  check(
+    (await call(`/admin/confession-categories/${category.id}`, 'DELETE')).status === 409,
+    'Used category deletion is restricted'
+  );
+  const categoryDetail = (await (await call(`/admin/confessions/${fixtureId}`)).json()) as {
+    categories: { id: string }[];
+    classification: { status: string };
+  };
+  check(
+    categoryDetail.categories[0]?.id === category.id && categoryDetail.classification.status === 'manual',
+    'Moderation projects categories and classification metadata'
+  );
   console.log(`Staff integration: ${checks} checks passed (disposable PostgreSQL databases).`);
   if (process.env.BAS_UI_TEST) {
     console.log('UI fixture API ready at http://127.0.0.1:3346; SIGTERM cleans up both disposable databases.');

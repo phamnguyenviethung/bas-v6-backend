@@ -1,5 +1,6 @@
 import { relations } from 'drizzle-orm';
-import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { users } from './auth-schema';
 import { staffProfiles } from './staff-schema';
 
@@ -83,7 +84,8 @@ export const confessionStatusHistory = pgTable(
 
 export const confessionsRelations = relations(confessions, ({ many }) => ({
   media: many(confessionMedia),
-  statusHistory: many(confessionStatusHistory)
+  statusHistory: many(confessionStatusHistory),
+  categoryLinks: many(confessionCategoryLinks)
 }));
 
 export const confessionMediaRelations = relations(confessionMedia, ({ one }) => ({
@@ -102,4 +104,71 @@ export const confessionStatusHistoryRelations = relations(confessionStatusHistor
     fields: [confessionStatusHistory.confessionId],
     references: [confessions.id]
   })
+}));
+
+export const confessionCategories = pgTable(
+  'confession_categories',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description'),
+    isActive: boolean('is_active').default(true).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull()
+  },
+  (table) => [uniqueIndex('confession_categories_name_unique').on(sql`lower(btrim(${table.name}))`)]
+);
+
+export const confessionCategoryLinks = pgTable(
+  'confession_category_links',
+  {
+    confessionId: text('confession_id')
+      .notNull()
+      .references(() => confessions.id, { onDelete: 'cascade' }),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => confessionCategories.id, { onDelete: 'restrict' })
+  },
+  (table) => [
+    primaryKey({ columns: [table.confessionId, table.categoryId] }),
+    index('confession_category_links_category_idx').on(table.categoryId)
+  ]
+);
+
+export type ClassificationStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'skipped' | 'manual';
+export const confessionClassificationTasks = pgTable(
+  'confession_classification_tasks',
+  {
+    confessionId: text('confession_id')
+      .primaryKey()
+      .references(() => confessions.id, { onDelete: 'cascade' }),
+    version: integer('version').default(1).notNull(),
+    status: text('status').$type<ClassificationStatus>().default('pending').notNull(),
+    attempts: integer('attempts').default(0).notNull(),
+    model: text('model'),
+    probabilities: jsonb('probabilities').$type<Record<string, number>>(),
+    error: text('error'),
+    dispatchedAt: timestamp('dispatched_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    completedAt: timestamp('completed_at')
+  },
+  (table) => [index('confession_classification_tasks_status_idx').on(table.status, table.updatedAt)]
+);
+
+export const confessionCategoryLinksRelations = relations(confessionCategoryLinks, ({ one }) => ({
+  confession: one(confessions, { fields: [confessionCategoryLinks.confessionId], references: [confessions.id] }),
+  category: one(confessionCategories, {
+    fields: [confessionCategoryLinks.categoryId],
+    references: [confessionCategories.id]
+  })
+}));
+export const confessionCategoriesRelations = relations(confessionCategories, ({ many }) => ({
+  confessionLinks: many(confessionCategoryLinks)
 }));

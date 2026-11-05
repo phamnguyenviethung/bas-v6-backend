@@ -5,11 +5,14 @@
     "@better-auth/drizzle-adapter": "1.7.16",
     "@elysia/openapi": "^1.4.15",
     "@elysiajs/cors": "^1.4.2",
+    "@openrouter/sdk": "^1.5.50",
     "better-auth": "1.7.16",
+    "bullmq": "^6.7.0",
     "cloudinary": "^2.10.0",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
     "elysia": "^1.4.28",
+    "ioredis": "^6.0.0",
     "jose": "^6.2.3",
     "pg": "^8.20.0",
     "prettier": "^3.8.3",
@@ -43,7 +46,9 @@
     "docker:run": "docker run --env-file .env bas-v6-backend",
     "db:seed:confessions": "bun --env-file=.env.local scripts/seed-confessions.ts",
     "staff:create-admin": "bun --env-file=.env.local scripts/create-admin.ts",
-    "test:integration": "bun --env-file=.env.local scripts/test-staff.integration.ts"
+    "test:integration": "bun --env-file=.env.local scripts/test-staff.integration.ts",
+    "test:classification:integration": "bun --env-file=.env.local scripts/test-classification.integration.ts",
+    "test:classification:live": "bun --env-file=.env.local scripts/test-classification.live.ts"
   },
   "type": "module"
 }

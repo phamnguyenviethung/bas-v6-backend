@@ -17,13 +17,18 @@ export function statusActor(entry?: HistoryActor): StatusActor {
 
 /** Do not expose internal audit rows, actor IDs or staff profiles to the public app. */
 export function presentConfessionStatus<T extends { status: ConfessionStatus; statusHistory?: HistoryActor[] }>(
-  row: T
+  row: T & { categoryLinks?: { category: { id: string; name: string; isActive: boolean } }[] }
 ) {
-  const { statusHistory, ...confession } = row;
+  const { statusHistory, categoryLinks, ...confession } = row;
   const latest = statusHistory?.[0];
   const applied = latest?.toStatus === row.status ? latest : undefined;
   return {
     ...confession,
+    categories: (categoryLinks ?? []).map(({ category }) => ({
+      id: category.id,
+      name: category.name,
+      isActive: category.isActive
+    })),
     statusAppliedAt: applied?.createdAt ?? null,
     statusAppliedBy: statusActor(applied)
   };

@@ -2,7 +2,12 @@ import { Elysia, status, t } from 'elysia';
 import { authorized } from '@/lib/auth-guard';
 import { Role } from '@/lib/auth';
 import { getModerationAnalytics, moderationAnalyticsSchema } from './analytics.service';
-import { confessionPageSchema, confessionSchema, statusActorSchema } from './confession.schema';
+import {
+  moderationPageSchema,
+  moderationConfessionSchema,
+  confessionSchema,
+  statusActorSchema
+} from './confession.schema';
 import { MAX_BULK_APPROVAL_SIZE, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
 import {
   approveConfessions,
@@ -13,6 +18,13 @@ import {
   listConfessions,
   updateConfessionStatus
 } from './confession.service';
+
+import { CategoryError } from '../confession-categories/category.schema';
+import {
+  replaceCategories,
+  retryClassification,
+  withClassifications
+} from '../confession-categories/classification.service';
 
 const statusSchema = confessionSchema.properties.status;
 export const historySchema = t.Object({
@@ -27,12 +39,13 @@ export const historySchema = t.Object({
 });
 export const moderationModule = new Elysia({ name: 'modules.moderation', prefix: '/admin/confessions' })
   .onError(({ error }) => {
-    if (error instanceof ConfessionError) return status(error.status, { message: error.message });
+    if (error instanceof ConfessionError || error instanceof CategoryError)
+      return status(error.status, { message: error.message });
   })
   .use(authorized(Role.STAFF, Role.ADMIN))
   .model({
-    ModerationConfession: confessionSchema,
-    ModerationPage: confessionPageSchema,
+    ModerationConfession: moderationConfessionSchema,
+    ModerationPage: moderationPageSchema,
     ConfessionHistory: historySchema
   })
   .get(
@@ -62,12 +75,14 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
   })
   .get(
     '/',
-    ({ query }) =>
-      listConfessions({
+    async ({ query }) => {
+      const page = await listConfessions({
         cursor: query.cursor,
         limit: query.limit,
         moderation: { status: query.status, search: query.search }
-      }),
+      });
+      return { ...page, items: await withClassifications(page.items) };
+    },
     {
       query: t.Object({
         cursor: t.Optional(t.String()),
@@ -86,14 +101,19 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     response: t.Object({ approvedIds: t.Array(t.String()) }),
     detail: { summary: 'Approve and publish a selection of pending confessions', tags: ['Moderation'] }
   })
-  .get('/:id', ({ params }) => getModerationConfession(params.id), {
+  .get('/:id', async ({ params }) => (await withClassifications([await getModerationConfession(params.id)]))[0]!, {
     params: t.Object({ id: t.String({ minLength: 1 }) }),
     response: 'ModerationConfession',
     detail: { summary: 'Open a confession for moderation', tags: ['Moderation'] }
   })
   .patch(
     '/:id/status',
-    ({ params, body, session }) => updateConfessionStatus({ id: params.id, ...body, changedBy: session.sub as string }),
+    async ({ params, body, session }) =>
+      (
+        await withClassifications([
+          await updateConfessionStatus({ id: params.id, ...body, changedBy: session.sub as string })
+        ])
+      )[0]!,
     {
       params: t.Object({ id: t.String({ minLength: 1 }) }),
       body: t.Object({ status: statusSchema, reason: t.Optional(t.String({ maxLength: STATUS_REASON_MAX })) }),
@@ -101,6 +121,20 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
       detail: { summary: 'Update a confession status', tags: ['Moderation'] }
     }
   )
+  .put('/:id/categories', ({ params, body }) => replaceCategories(params.id, body.categoryIds), {
+    params: t.Object({ id: t.String({ minLength: 1 }) }),
+    body: t.Object(
+      { categoryIds: t.Array(t.String({ minLength: 1 }), { uniqueItems: true }) },
+      { additionalProperties: false }
+    ),
+    response: t.Object({ success: t.Boolean() }),
+    detail: { tags: ['Moderation'], summary: 'Replace confession categories manually' }
+  })
+  .post('/:id/classification/retry', async ({ params }) => status(202, await retryClassification(params.id)), {
+    params: t.Object({ id: t.String({ minLength: 1 }) }),
+    response: { 202: t.Object({ accepted: t.Boolean() }) },
+    detail: { tags: ['Moderation'], summary: 'Request AI category classification' }
+  })
   .get('/:id/history', ({ params }) => getConfessionStatusHistory(params.id), {
     params: t.Object({ id: t.String({ minLength: 1 }) }),
     response: t.Array(historySchema),

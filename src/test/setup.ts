@@ -100,26 +100,32 @@ const recordInsert = (vals: any) => {
   return [{ createdAt: new Date(), updatedAt: new Date(), ...vals }];
 };
 
-const makeTx = () => ({
-  insert: (_table: unknown) => ({
-    values: (vals: any) => ({
-      returning: async () => recordInsert(vals),
-      // createConfession's history insert has no `.returning()`; support a bare await.
-      then: (resolve: (v: any) => void) => resolve(recordInsert(vals))
+let featureDb: any;
+/** Optional feature-specific driver; existing confession fixtures keep their original behavior. */
+export function setFeatureDb(driver?: any) {
+  featureDb = driver;
+}
+const makeTx = () =>
+  featureDb ?? {
+    insert: (_table: unknown) => ({
+      values: (vals: any) => ({
+        returning: async () => recordInsert(vals),
+        // createConfession's history insert has no `.returning()`; support a bare await.
+        then: (resolve: (v: any) => void) => resolve(recordInsert(vals))
+      })
+    }),
+    update: (_table: unknown) => ({
+      set: (vals: any) => {
+        dbState.updatedConfession = vals;
+        return {
+          where: (cond: unknown) => {
+            dbState.updateWhere = cond;
+            return { returning: async () => dbState.updateRows ?? [{ ...vals }] };
+          }
+        };
+      }
     })
-  }),
-  update: (_table: unknown) => ({
-    set: (vals: any) => {
-      dbState.updatedConfession = vals;
-      return {
-        where: (cond: unknown) => {
-          dbState.updateWhere = cond;
-          return { returning: async () => dbState.updateRows ?? [{ ...vals }] };
-        }
-      };
-    }
-  })
-});
+  };
 
 // Drizzle helpers passed to the relational `orderBy` callback. We invoke the
 // callback so the (m, { asc }) => [...] lambdas in the source are executed and
@@ -134,6 +140,9 @@ const runRelational = (args: any, rows: any) => {
 };
 
 const fakeDb = {
+  insert: (table: unknown) => featureDb.insert(table),
+  update: (table: unknown) => featureDb.update(table),
+  delete: (table: unknown) => featureDb.delete(table),
   execute: async () => ({ rows: [{ analytics: dbState.analytics }] }),
   query: {
     confessions: {
@@ -147,11 +156,12 @@ const fakeDb = {
       findMany: async (args: unknown) => runRelational(args, dbState.historyRows)
     }
   },
-  select: (_cols: unknown) => ({
-    from: (_table: unknown) => ({
-      where: async (_cond: unknown) => dbState.selectRows
-    })
-  }),
+  select: (_cols: unknown) =>
+    featureDb?.select(_cols) ?? {
+      from: (_table: unknown) => ({
+        where: async (_cond: unknown) => dbState.selectRows
+      })
+    },
   transaction: async (cb: (tx: ReturnType<typeof makeTx>) => Promise<any>) => {
     if (dbState.transactionError) throw dbState.transactionError;
     return cb(makeTx());

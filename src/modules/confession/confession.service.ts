@@ -5,6 +5,7 @@ import {
   confessionMedia,
   confessions,
   confessionStatusHistory,
+  confessionClassificationTasks,
   type ConfessionMediaType,
   type ConfessionStatus
 } from '@/lib/db/schema/main-schema';
@@ -28,9 +29,11 @@ import {
 } from './confession.constants';
 import { assertWithinRateLimit, type Fingerprint } from './confession.tracking';
 import { presentConfessionStatus, presentHistoryActor } from './confession-presentation';
+import { notifyClassification } from '../confession-categories/classification.service';
 
 // One relational query includes the latest transition and the actor's current nickname.
 const withStatusAndMedia = {
+  categoryLinks: { with: { category: true as const } },
   media: { orderBy: [asc(confessionMedia.position)] },
   statusHistory: {
     limit: 1,
@@ -190,14 +193,18 @@ export const createConfession = async (input: CreateConfessionInput) => {
         createdAt: confession!.createdAt
       });
 
+      await tx.insert(confessionClassificationTasks).values({ confessionId });
+
       return {
         ...confession!,
+        categories: [],
         media,
         statusAppliedAt: confession!.createdAt,
         statusAppliedBy: { kind: 'system' as const, nickname: null }
       };
     });
 
+    notifyClassification({ confessionId, version: 1 });
     return created;
   } catch (err) {
     // Persist failed — orphaned uploads must not linger on Cloudinary.

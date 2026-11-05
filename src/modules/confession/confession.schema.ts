@@ -1,5 +1,6 @@
 import { t } from 'elysia';
 import { CONFESSION_STATUSES } from './confession.constants';
+import { categorySummarySchema, classificationSchema } from '../confession-categories/category.schema';
 
 const statusValues = Object.fromEntries(CONFESSION_STATUSES.map((value) => [value, value])) as {
   [Status in (typeof CONFESSION_STATUSES)[number]]: Status;
@@ -37,7 +38,17 @@ export const confessionSchema = t.Object({
   userAgent: t.Nullable(t.String()),
   createdAt: t.Date(),
   updatedAt: t.Date(),
-  media: t.Array(confessionMediaSchema)
+  media: t.Array(confessionMediaSchema),
+  categories: t.Array(categorySummarySchema)
+});
+
+export const moderationConfessionSchema = t.Object({
+  ...confessionSchema.properties,
+  classification: classificationSchema
+});
+export const moderationPageSchema = t.Object({
+  items: t.Array(moderationConfessionSchema),
+  nextCursor: t.Nullable(t.String())
 });
 
 export const confessionPageSchema = t.Object({
