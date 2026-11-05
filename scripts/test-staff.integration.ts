@@ -316,7 +316,7 @@ try {
   );
   check(
     (await call('/staff/me/avatar', 'POST', undefined, staffCookie)).status !== 200,
-    'Completed onboarding cannot upload another avatar'
+    'Avatar uploads still require a valid multipart image after onboarding'
   );
 
   check((await call('/staff/', 'GET', undefined, staffCookie)).status === 403, 'Staff cookie cannot manage staff');

@@ -12,6 +12,7 @@ import {
   updateStaff
 } from './staff.service';
 import { completeOnboarding } from './onboarding.service';
+import { updateOwnAccount } from './account.service';
 import { uploadStaffAvatar, AVATAR_MAX_BYTES } from './staff-avatar.service';
 import {
   importStaffSchema,
@@ -83,27 +84,26 @@ export const staffModule = new Elysia({ name: 'modules.staff', prefix: '/staff' 
         response: wrappedStaffSchema,
         detail: { summary: 'Complete staff onboarding once', tags: ['Staff'] }
       })
-      .post(
-        '/me/avatar',
-        ({ body, session }) =>
-          session.onboardingCompleted
-            ? status(409, { message: 'Onboarding is already complete' })
-            : uploadStaffAvatar(session.sub, body.file),
-        {
-          type: 'multipart/form-data',
-          body: t.Object({
-            file: t.File({ type: ['image/jpeg', 'image/png', 'image/webp'], maxSize: AVATAR_MAX_BYTES })
-          }),
-          response: {
-            200: t.Object({ publicId: t.String(), url: t.String() }),
-            409: t.Object({ message: t.String() })
-          },
-          detail: { summary: 'Upload an onboarding avatar', tags: ['Staff'] }
-        }
-      )
+      .post('/me/avatar', ({ body, session }) => uploadStaffAvatar(session.sub, body.file), {
+        type: 'multipart/form-data',
+        body: t.Object({
+          file: t.File({ type: ['image/jpeg', 'image/png', 'image/webp'], maxSize: AVATAR_MAX_BYTES })
+        }),
+        response: t.Object({ publicId: t.String(), url: t.String() }),
+        detail: { summary: 'Upload your account avatar', tags: ['Staff'] }
+      })
       .get('/me', ({ session }) => getStaff(session.sub), {
         response: wrappedStaffSchema,
         detail: { summary: 'Get current active staff profile and live roles', tags: ['Staff'] }
+      })
+  )
+  .use(
+    new Elysia({ name: 'modules.staff.account' })
+      .use(authenticated())
+      .patch('/me', ({ body, session }) => updateOwnAccount(session.sub, body), {
+        body: onboardingSchema,
+        response: wrappedStaffSchema,
+        detail: { summary: 'Update your own identity and avatar', tags: ['Staff'] }
       })
   )
   .use(adminRoutes);
