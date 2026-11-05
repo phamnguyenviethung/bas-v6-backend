@@ -48,7 +48,8 @@
     "staff:create-admin": "bun --env-file=.env.local scripts/create-admin.ts",
     "test:integration": "bun --env-file=.env.local scripts/test-staff.integration.ts",
     "test:classification:integration": "bun --env-file=.env.local scripts/test-classification.integration.ts",
-    "test:classification:live": "bun --env-file=.env.local scripts/test-classification.live.ts"
+    "test:classification:live": "bun --env-file=.env.local scripts/test-classification.live.ts",
+    "test:appearance:integration": "bun --env-file=.env.local scripts/test-appearance.integration.ts"
   },
   "type": "module"
 }

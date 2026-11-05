@@ -43,6 +43,13 @@
       "when": 1793843494188,
       "tag": "0005_brave_namorita",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793880398745,
+      "tag": "0006_dizzy_war_machine",
+      "breakpoints": true
     }
   ]
 }
