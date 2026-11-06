@@ -7,6 +7,7 @@ import { cors } from '@elysiajs/cors';
 import { Elysia } from 'elysia';
 import { categoryModule } from './modules/confession-categories/category.module';
 import { corsOrigins } from './configs/origins.config';
+import { faqModule } from './modules/faqs/faq.module';
 import { appearanceModule } from './modules/appearance/appearance.module';
 import { moderationModule } from './modules/confession/moderation.module';
 
@@ -51,6 +52,7 @@ const app = new Elysia()
       .use(rolesModule)
       .use(categoryModule)
       .use(appearanceModule)
+      .use(faqModule)
   );
 
 export default app;

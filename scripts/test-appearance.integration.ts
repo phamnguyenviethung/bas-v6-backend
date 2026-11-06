@@ -138,6 +138,11 @@ try {
   }
 } finally {
   await db?.$client.end();
-  await control.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const active = await control.query('select 1 from pg_stat_activity where datname=$1', [name]);
+    if (!active.rowCount) break;
+    await Bun.sleep(25);
+  }
+  await control.query(`DROP DATABASE IF EXISTS "${name}"`);
   await control.end();
 }

@@ -6,6 +6,7 @@
     "@elysia/openapi": "^1.4.15",
     "@elysiajs/cors": "^1.4.2",
     "@openrouter/sdk": "^1.5.50",
+    "@sinclair/typebox": "^0.34.52",
     "better-auth": "1.7.16",
     "bullmq": "^6.7.0",
     "cloudinary": "^2.10.0",
@@ -49,7 +50,8 @@
     "test:integration": "bun --env-file=.env.local scripts/test-staff.integration.ts",
     "test:classification:integration": "bun --env-file=.env.local scripts/test-classification.integration.ts",
     "test:classification:live": "bun --env-file=.env.local scripts/test-classification.live.ts",
-    "test:appearance:integration": "bun --env-file=.env.local scripts/test-appearance.integration.ts"
+    "test:appearance:integration": "bun --env-file=.env.local scripts/test-appearance.integration.ts",
+    "test:faqs:integration": "bun --env-file=.env.local scripts/test-faqs.integration.ts"
   },
   "type": "module"
 }
