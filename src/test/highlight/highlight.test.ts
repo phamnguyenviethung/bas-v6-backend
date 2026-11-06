@@ -1,6 +1,13 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { highlightConfig } from '@/configs/highlight.config';
-import { highlightContent, sanitizeHighlights, type HighlightClient } from '@/modules/confession/ai-highlight.service';
+import {
+  highlightContent,
+  saveHighlight,
+  sanitizeHighlights,
+  withAiHighlights,
+  type HighlightClient
+} from '@/modules/confession/ai-highlight.service';
+import { setFeatureDb } from '../setup';
 
 const content = 'Mình thích bạn Lan, số 0901234567. Mai thi môn Toán nên lo lắm.';
 const config = highlightConfig({ OPENROUTER_API_KEY: 'fake-key' });
@@ -67,6 +74,7 @@ test('highlightContent falls back to gemini when the primary model fails', async
   );
   expect(models).toEqual(['openai/gpt-6-luna', 'google/gemini-2.5-flash-lite']);
   expect(result.summary).toBe('Ổn');
+  expect(result.model).toBe('google/gemini-2.5-flash-lite');
 });
 
 test('highlightContent does not fall back on auth failure or missing key', async () => {
@@ -76,4 +84,59 @@ test('highlightContent does not fall back on auth failure or missing key', async
   ).rejects.toThrow('auth');
   expect(models).toHaveLength(1);
   await expect(highlightContent(content, highlightConfig({}), client([]))).rejects.toThrow('Missing OpenRouter');
+});
+
+afterEach(() => setFeatureDb());
+
+const saved = {
+  confessionId: 'c1',
+  summary: 'Tóm tắt',
+  highlights: [{ text: 'Lan', kind: 'sensitive' as const, reason: 'tên' }],
+  model: 'openai/gpt-6-luna',
+  createdBy: 'u1',
+  createdAt: new Date('2026-11-04T05:00:00Z'),
+  updatedAt: new Date('2026-11-04T05:00:00Z')
+};
+
+test('saving a highlight upserts one row per confession so a later run overwrites it', async () => {
+  const calls: { values?: any; conflict?: any } = {};
+  setFeatureDb({
+    insert: () => ({
+      values: (values: unknown) => {
+        calls.values = values;
+        return {
+          onConflictDoUpdate: (conflict: unknown) => {
+            calls.conflict = conflict;
+            return { returning: async () => [{ ...saved, ...(calls.values as object) }] };
+          }
+        };
+      }
+    })
+  });
+  const row = await saveHighlight('c1', 'u2', { summary: 'Mới', highlights: [], model: 'm' });
+  expect(calls.values).toMatchObject({ confessionId: 'c1', summary: 'Mới', createdBy: 'u2', model: 'm' });
+  expect(calls.conflict.set).toMatchObject({ summary: 'Mới', highlights: [], createdBy: 'u2', model: 'm' });
+  expect(calls.conflict.set).not.toHaveProperty('confessionId');
+  expect(calls.conflict.set).not.toHaveProperty('createdAt');
+  expect(row.summary).toBe('Mới');
+});
+
+test('list enrichment attaches saved highlights with who generated them', async () => {
+  const rows = [{ row: saved, nickname: ' Hung ', name: 'Nguyễn Hưng' }];
+  setFeatureDb({
+    select: () => ({ from: () => ({ leftJoin: () => ({ leftJoin: () => ({ where: async () => rows }) }) }) })
+  });
+  const [withSaved, without] = await withAiHighlights([{ id: 'c1' }, { id: 'c2' }]);
+  expect(withSaved!.aiHighlight).toMatchObject({ summary: 'Tóm tắt', model: 'openai/gpt-6-luna', updatedBy: 'Hung' });
+  expect(without!.aiHighlight).toBeNull();
+  expect(await withAiHighlights([])).toEqual([]);
+});
+
+test('list enrichment never breaks the list when saved highlights cannot be read', async () => {
+  setFeatureDb({
+    select: () => {
+      throw new Error('relation "confession_ai_highlights" does not exist');
+    }
+  });
+  expect(await withAiHighlights([{ id: 'c1' }])).toEqual([{ id: 'c1', aiHighlight: null }]);
 });

@@ -122,6 +122,19 @@ export const confessionCategories = pgTable(
   (table) => [uniqueIndex('confession_categories_name_unique').on(sql`lower(btrim(${table.name}))`)]
 );
 
+/** One saved AI summary/highlight per confession; regenerating overwrites it. */
+export const confessionAiHighlights = pgTable('confession_ai_highlights', {
+  confessionId: text('confession_id')
+    .primaryKey()
+    .references(() => confessions.id, { onDelete: 'cascade' }),
+  summary: text('summary').notNull(),
+  highlights: jsonb('highlights').$type<{ text: string; kind: 'sensitive' | 'key'; reason: string }[]>().notNull(),
+  model: text('model').notNull(),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull()
+});
+
 export const confessionCategoryLinks = pgTable(
   'confession_category_links',
   {

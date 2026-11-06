@@ -1,5 +1,9 @@
 import { OpenRouter } from '@openrouter/sdk';
+import { eq, inArray } from 'drizzle-orm';
 import { highlightConfig, type HighlightConfig } from '@/configs/highlight.config';
+import logger from '@/configs/logger.config';
+import db from '@/lib/db/orm';
+import { confessionAiHighlights, staffProfiles, users } from '@/lib/db/schema';
 import { ConfessionError, getModerationConfession } from './confession.service';
 
 export const HIGHLIGHT_KINDS = ['sensitive', 'key'] as const;
@@ -12,6 +16,13 @@ export interface ContentHighlight {
 export interface AiHighlightResult {
   summary: string;
   highlights: ContentHighlight[];
+}
+export interface GeneratedHighlight extends AiHighlightResult {
+  model: string;
+}
+export interface SavedHighlight extends GeneratedHighlight {
+  updatedAt: Date;
+  updatedBy: string | null;
 }
 export interface HighlightClient {
   chat: { send: OpenRouter['chat']['send'] };
@@ -91,7 +102,12 @@ export function sanitizeHighlights(content: string, raw: unknown): AiHighlightRe
   return { summary, highlights: ranges.map((range) => range.item) };
 }
 
-async function requestWithModel(content: string, config: HighlightConfig, model: string, client: HighlightClient) {
+async function requestWithModel(
+  content: string,
+  config: HighlightConfig,
+  model: string,
+  client: HighlightClient
+): Promise<unknown> {
   const result = await client.chat.send(
     {
       chatRequest: {
@@ -119,24 +135,92 @@ export async function highlightContent(
   content: string,
   config: HighlightConfig = highlightConfig(),
   client: HighlightClient = new OpenRouter({ apiKey: config.apiKey, appTitle: 'BAS Confessions' })
-): Promise<AiHighlightResult> {
+): Promise<GeneratedHighlight> {
   if (!config.apiKey) throw Object.assign(new Error('Missing OpenRouter credentials'), { statusCode: 401 });
   let raw: unknown;
+  let model = config.model;
   try {
-    raw = await requestWithModel(content, config, config.model, client);
+    raw = await requestWithModel(content, config, model, client);
   } catch (error) {
     const status = statusOf(error);
     if (!config.fallbackModel || config.fallbackModel === config.model || status === 401 || status === 402) throw error;
-    raw = await requestWithModel(content, config, config.fallbackModel, client);
+    model = config.fallbackModel;
+    raw = await requestWithModel(content, config, model, client);
   }
-  return sanitizeHighlights(content, raw);
+  return { ...sanitizeHighlights(content, raw), model };
 }
 
-export async function highlightConfession(id: string) {
+type HighlightRow = typeof confessionAiHighlights.$inferSelect;
+export function presentHighlight(row: HighlightRow, updatedBy: string | null): SavedHighlight {
+  return {
+    summary: row.summary,
+    highlights: row.highlights,
+    model: row.model,
+    updatedAt: row.updatedAt,
+    updatedBy
+  };
+}
+
+/** Everyone sees the latest saved result; whoever generates last overwrites it. */
+export async function saveHighlight(id: string, userId: string, result: GeneratedHighlight) {
+  const now = new Date();
+  const values = { ...result, createdBy: userId, updatedAt: now };
+  const [row] = await db
+    .insert(confessionAiHighlights)
+    .values({ confessionId: id, ...values, createdAt: now })
+    .onConflictDoUpdate({ target: confessionAiHighlights.confessionId, set: values })
+    .returning();
+  return row!;
+}
+
+async function actorName(userId: string | null) {
+  if (!userId) return null;
+  const [row] = await db
+    .select({ nickname: staffProfiles.nickname, name: users.name })
+    .from(users)
+    .leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
+    .where(eq(users.id, userId));
+  return row?.nickname?.trim() || row?.name || null;
+}
+
+export async function highlightConfession(id: string, userId: string): Promise<SavedHighlight> {
   const confession = await getModerationConfession(id);
+  let generated: GeneratedHighlight;
   try {
-    return await highlightContent(confession.content);
+    generated = await highlightContent(confession.content);
   } catch (error) {
     throw new ConfessionError(502, highlightErrorMessage(error));
+  }
+  const row = await saveHighlight(id, userId, generated);
+  return presentHighlight(row, await actorName(userId));
+}
+
+/** Saved highlights are auxiliary: a failure here must never break the moderation list. */
+export async function withAiHighlights<T extends { id: string }>(items: T[]) {
+  const none = items.map((item) => ({ ...item, aiHighlight: null as SavedHighlight | null }));
+  if (!items.length) return none;
+  try {
+    const rows = await db
+      .select({ row: confessionAiHighlights, nickname: staffProfiles.nickname, name: users.name })
+      .from(confessionAiHighlights)
+      .leftJoin(users, eq(users.id, confessionAiHighlights.createdBy))
+      .leftJoin(staffProfiles, eq(staffProfiles.userId, confessionAiHighlights.createdBy))
+      .where(
+        inArray(
+          confessionAiHighlights.confessionId,
+          items.map((item) => item.id)
+        )
+      );
+    const byId = new Map(rows.map((entry) => [entry.row.confessionId, entry]));
+    return items.map((item) => {
+      const entry = byId.get(item.id);
+      return {
+        ...item,
+        aiHighlight: entry ? presentHighlight(entry.row, entry.nickname?.trim() || entry.name || null) : null
+      };
+    });
+  } catch (error) {
+    logger.warn('Saved AI highlights unavailable', { error: error instanceof Error ? error.message : String(error) });
+    return none;
   }
 }

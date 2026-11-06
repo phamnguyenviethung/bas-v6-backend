@@ -50,6 +50,13 @@
       "when": 1793880398745,
       "tag": "0006_dizzy_war_machine",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1793935830529,
+      "tag": "0007_confession_ai_highlights",
+      "breakpoints": true
     }
   ]
 }
