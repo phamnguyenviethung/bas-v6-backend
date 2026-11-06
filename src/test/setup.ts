@@ -29,6 +29,7 @@ export interface DbState {
   /** Rows returned by the select().from().where() count query. */
   selectRows: any[];
   analytics: any;
+  insights: any;
   /** When set, db.transaction throws this instead of running the callback. */
   transactionError: unknown | null;
   /** When set, db.query.confessions.findMany throws this (a plain error path). */
@@ -51,6 +52,7 @@ export const dbState: DbState = {
   findFirst: undefined,
   selectRows: [{ count: 0 }],
   analytics: undefined,
+  insights: undefined,
   transactionError: null,
   findManyError: null,
   insertedConfession: null,
@@ -68,6 +70,7 @@ export const resetDbState = () => {
   dbState.findFirst = undefined;
   dbState.selectRows = [{ count: 0 }];
   dbState.analytics = undefined;
+  dbState.insights = undefined;
   dbState.transactionError = null;
   dbState.findManyError = null;
   dbState.insertedConfession = null;
@@ -143,7 +146,7 @@ const fakeDb = {
   insert: (table: unknown) => featureDb.insert(table),
   update: (table: unknown) => featureDb.update(table),
   delete: (table: unknown) => featureDb.delete(table),
-  execute: async () => ({ rows: [{ analytics: dbState.analytics }] }),
+  execute: async () => ({ rows: [{ analytics: dbState.analytics, insights: dbState.insights }] }),
   query: {
     confessions: {
       findMany: mock(async (args: unknown) => {

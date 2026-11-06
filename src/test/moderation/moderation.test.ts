@@ -5,6 +5,7 @@ import db from '@/lib/db/orm';
 import { moderationModule } from '@/modules/confession/moderation.module';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { getModerationSummary, listConfessions } from '@/modules/confession/confession.service';
+import { pendingInsightsQuery } from '@/modules/confession/pending-insights.service';
 import { dbState, resetDbState } from '../setup';
 const row = () => ({
   id: 'c1',
@@ -36,6 +37,7 @@ test('all moderation routes reject anonymous visitors and non-staff accounts', a
       ['/', 'GET'],
       ['/summary', 'GET'],
       ['/analytics', 'GET'],
+      ['/pending-insights', 'GET'],
       ['/c1', 'GET'],
       ['/c1/history', 'GET'],
       ['/c1/status', 'PATCH', { status: 'hidden' }],
@@ -163,4 +165,26 @@ test('analytics validates periods and responds with the aggregate model', async 
     expect(await response.json()).toEqual(dbState.analytics);
   }
   expect((await call('/analytics?days=invalid')).status).toBe(422);
+});
+
+test('pending insights respond with category counts and are not shadowed by the id route', async () => {
+  dbState.insights = {
+    total: 3,
+    overdue: 1,
+    withMedia: 2,
+    uncategorized: 1,
+    oldestAt: '2026-11-02T10:00:00Z',
+    categories: [{ id: 'a', name: 'Tình cảm', isActive: true, count: 2 }]
+  };
+  const response = await call('/pending-insights');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(dbState.insights);
+});
+
+test('pending insights query only reads pending confessions and their category links', () => {
+  const { sql: text } = new PgDialect().sqlToQuery(pendingInsightsQuery(new Date('2026-11-04T05:00:00Z')));
+  expect(text).toContain("c.status = 'pending'");
+  expect(text).toContain('confession_category_links');
+  expect(text).toContain("interval '24 hours'");
+  expect(text).not.toMatch(/\b(insert|update|delete)\b/i);
 });

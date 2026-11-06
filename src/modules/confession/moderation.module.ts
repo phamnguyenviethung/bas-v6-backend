@@ -2,6 +2,7 @@ import { Elysia, status, t } from 'elysia';
 import { authorized } from '@/lib/auth-guard';
 import { Role } from '@/lib/auth';
 import { highlightConfession } from './ai-highlight.service';
+import { getPendingInsights, pendingInsightsSchema } from './pending-insights.service';
 import { getModerationAnalytics, moderationAnalyticsSchema } from './analytics.service';
 import {
   moderationPageSchema,
@@ -74,6 +75,10 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
       rejected: t.Number()
     }),
     detail: { summary: 'Get moderation totals', tags: ['Moderation'] }
+  })
+  .get('/pending-insights', () => getPendingInsights(), {
+    response: pendingInsightsSchema,
+    detail: { summary: 'Summarize pending confessions by category and age', tags: ['Moderation'] }
   })
   .get(
     '/',
