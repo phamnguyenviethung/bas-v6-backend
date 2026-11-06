@@ -139,17 +139,19 @@ and the API logs a warning. Redis outages likewise leave submissions accepted an
 
 Configure these backend-only variables (see `.env.example`):
 
-| Variable                         | Default                                                     |
-| -------------------------------- | ----------------------------------------------------------- |
-| `NODE_ENV`                       | `development`; also accepts `test`, `staging`, `production` |
-| `REDIS_URL`                      | Required to run the queue, e.g. `redis://127.0.0.1:6379`    |
-| `OPENROUTER_API_KEY`             | Required to call AI                                         |
-| `OPENROUTER_MODEL`               | `openai/gpt-6-luna-decisions`                               |
-| `OPENROUTER_FALLBACK_MODEL`      | `typesafe/jev-1.14`; empty disables fallback                |
-| `CFS_CATEGORY_THRESHOLD`         | `0.7`, inclusive, in `[0,1]`                                |
-| `CFS_CLASSIFICATION_CONCURRENCY` | `2` per API instance                                        |
-| `CFS_CLASSIFICATION_TIMEOUT_MS`  | `30000` per model, including all chunks                     |
-| `CFS_CLASSIFICATION_ATTEMPTS`    | `3`, exponential backoff beginning at two seconds           |
+| Variable                              | Default                                                     |
+| ------------------------------------- | ----------------------------------------------------------- |
+| `NODE_ENV`                            | `development`; also accepts `test`, `staging`, `production` |
+| `REDIS_URL`                           | Required to run the queue, e.g. `redis://127.0.0.1:6379`    |
+| `OPENROUTER_API_KEY`                  | Required to call AI                                         |
+| `OPENROUTER_MODEL`                    | `openai/gpt-6-luna-decisions`                               |
+| `OPENROUTER_FALLBACK_MODEL`           | `typesafe/jev-1.14`; empty disables fallback                |
+| `OPENROUTER_HIGHLIGHT_MODEL`          | `openai/gpt-6-luna`; model for AI summary and highlight     |
+| `OPENROUTER_HIGHLIGHT_FALLBACK_MODEL` | `google/gemini-2.5-flash-lite`; empty disables fallback     |
+| `CFS_CATEGORY_THRESHOLD`              | `0.7`, inclusive, in `[0,1]`                                |
+| `CFS_CLASSIFICATION_CONCURRENCY`      | `2` per API instance                                        |
+| `CFS_CLASSIFICATION_TIMEOUT_MS`       | `30000` per model, including all chunks                     |
+| `CFS_CLASSIFICATION_ATTEMPTS`         | `3`, exponential backoff beginning at two seconds           |
 
 The queue name is `confession-classification`. Its BullMQ prefix is always **`bas:v6:${NODE_ENV}`**;
 there is no separate environment/prefix variable and an unsupported `NODE_ENV` fails startup.

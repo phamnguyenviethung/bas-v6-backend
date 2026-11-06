@@ -63,3 +63,14 @@ export const uploadSignatureSchema = t.Object({
   cloudName: t.String(),
   folder: t.String()
 });
+
+export const aiHighlightSchema = t.Object({
+  summary: t.String(),
+  highlights: t.Array(
+    t.Object({
+      text: t.String(),
+      kind: t.Union([t.Literal('sensitive'), t.Literal('key')]),
+      reason: t.String()
+    })
+  )
+});

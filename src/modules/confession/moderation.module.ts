@@ -1,10 +1,12 @@
 import { Elysia, status, t } from 'elysia';
 import { authorized } from '@/lib/auth-guard';
 import { Role } from '@/lib/auth';
+import { highlightConfession } from './ai-highlight.service';
 import { getModerationAnalytics, moderationAnalyticsSchema } from './analytics.service';
 import {
   moderationPageSchema,
   moderationConfessionSchema,
+  aiHighlightSchema,
   confessionSchema,
   statusActorSchema
 } from './confession.schema';
@@ -134,6 +136,11 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     params: t.Object({ id: t.String({ minLength: 1 }) }),
     response: { 202: t.Object({ accepted: t.Boolean() }) },
     detail: { tags: ['Moderation'], summary: 'Request AI category classification' }
+  })
+  .post('/:id/ai-highlight', ({ params }) => highlightConfession(params.id), {
+    params: t.Object({ id: t.String({ minLength: 1 }) }),
+    response: aiHighlightSchema,
+    detail: { summary: 'Summarize and highlight a confession with AI', tags: ['Moderation'] }
   })
   .get('/:id/history', ({ params }) => getConfessionStatusHistory(params.id), {
     params: t.Object({ id: t.String({ minLength: 1 }) }),
