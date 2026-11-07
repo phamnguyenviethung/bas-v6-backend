@@ -192,6 +192,17 @@ for Cloudinary upload failure.
 
 ---
 
+## Reactions (staff, `/api/admin/confessions`)
+
+Every moderation confession (`GET /`, `GET /:id`, `PATCH /:id/status`) carries
+`reactions: { counts: Record<code, number>, mine: code | null }`.
+
+### PUT /:id/reaction
+
+Body `{ "reaction": "like" | "love" | "haha" | "wow" | "sad" | "angry" | null }`. Sets or changes the
+caller's single reaction; `null` removes it. Returns the updated `{ counts, mine }`.
+Requires `confessions:read`. `404` if the confession does not exist, `422` for an unknown code.
+
 ## Pagination contract
 
 Cursor pagination is **keyset-based** on `(createdAt, id)` descending — stable when

@@ -10,8 +10,11 @@ import {
   moderationConfessionSchema,
   aiHighlightSchema,
   confessionSchema,
+  reactionSchema,
+  reactionSummarySchema,
   statusActorSchema
 } from './confession.schema';
+import { setReaction, withReactions } from './reaction.service';
 import { MAX_BULK_APPROVAL_SIZE, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
 import {
   approveConfessions,
@@ -30,8 +33,8 @@ import {
   withClassifications
 } from '../confession-categories/classification.service';
 
-const withModerationExtras = async <T extends { id: string }>(items: T[]) =>
-  withAiHighlights(await withClassifications(items));
+const withModerationExtras = async <T extends { id: string }>(items: T[], userId: string) =>
+  withReactions(await withAiHighlights(await withClassifications(items)), userId);
 const statusSchema = confessionSchema.properties.status;
 export const historySchema = t.Object({
   id: t.String(),
@@ -85,13 +88,13 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
   })
   .get(
     '/',
-    async ({ query }) => {
+    async ({ query, session }) => {
       const page = await listConfessions({
         cursor: query.cursor,
         limit: query.limit,
         moderation: { status: query.status, search: query.search }
       });
-      return { ...page, items: await withModerationExtras(page.items) };
+      return { ...page, items: await withModerationExtras(page.items, session.sub as string) };
     },
     {
       query: t.Object({
@@ -112,18 +115,24 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     response: { 200: t.Object({ approvedIds: t.Array(t.String()) }), 403: accessDeniedSchema },
     detail: { summary: 'Approve and publish a selection of pending confessions', tags: ['Moderation'] }
   })
-  .get('/:id', async ({ params }) => (await withModerationExtras([await getModerationConfession(params.id)]))[0]!, {
-    params: t.Object({ id: t.String({ minLength: 1 }) }),
-    response: { 200: 'ModerationConfession', 403: accessDeniedSchema },
-    detail: { summary: 'Open a confession for moderation', tags: ['Moderation'] }
-  })
+  .get(
+    '/:id',
+    async ({ params, session }) =>
+      (await withModerationExtras([await getModerationConfession(params.id)], session.sub as string))[0]!,
+    {
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
+      response: { 200: 'ModerationConfession', 403: accessDeniedSchema },
+      detail: { summary: 'Open a confession for moderation', tags: ['Moderation'] }
+    }
+  )
   .patch(
     '/:id/status',
     async ({ params, body, session }) =>
       (
-        await withModerationExtras([
-          await updateConfessionStatus({ id: params.id, ...body, changedBy: session.sub as string })
-        ])
+        await withModerationExtras(
+          [await updateConfessionStatus({ id: params.id, ...body, changedBy: session.sub as string })],
+          session.sub as string
+        )
       )[0]!,
     {
       beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
@@ -133,6 +142,12 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
       detail: { summary: 'Update a confession status', tags: ['Moderation'] }
     }
   )
+  .put('/:id/reaction', ({ params, body, session }) => setReaction(params.id, session.sub as string, body.reaction), {
+    params: t.Object({ id: t.String({ minLength: 1 }) }),
+    body: t.Object({ reaction: t.Nullable(reactionSchema) }, { additionalProperties: false }),
+    response: reactionSummarySchema,
+    detail: { summary: 'Set, change or clear my reaction on a confession', tags: ['Moderation'] }
+  })
   .put('/:id/categories', ({ params, body }) => replaceCategories(params.id, body.categoryIds), {
     beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
     params: t.Object({ id: t.String({ minLength: 1 }) }),

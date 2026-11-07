@@ -1,5 +1,6 @@
 import { t } from 'elysia';
-import { CONFESSION_STATUSES } from './confession.constants';
+import type { TNumber } from '@sinclair/typebox';
+import { CONFESSION_REACTIONS, CONFESSION_STATUSES, type ConfessionReaction } from './confession.constants';
 import { categorySummarySchema, classificationSchema } from '../confession-categories/category.schema';
 
 const statusValues = Object.fromEntries(CONFESSION_STATUSES.map((value) => [value, value])) as {
@@ -56,8 +57,23 @@ export const aiHighlightSchema = t.Object({
   updatedBy: t.Nullable(t.String())
 });
 
+const reactionValues = Object.fromEntries(CONFESSION_REACTIONS.map((value) => [value, value])) as {
+  [Reaction in ConfessionReaction]: Reaction;
+};
+const reactionCounts = Object.fromEntries(CONFESSION_REACTIONS.map((code) => [code, t.Number()])) as Record<
+  ConfessionReaction,
+  TNumber
+>;
+
+export const reactionSchema = t.Enum(reactionValues);
+export const reactionSummarySchema = t.Object({
+  counts: t.Object(reactionCounts),
+  mine: t.Nullable(reactionSchema)
+});
+
 export const moderationConfessionSchema = t.Object({
   ...confessionSchema.properties,
+  reactions: reactionSummarySchema,
   classification: classificationSchema,
   aiHighlight: t.Nullable(aiHighlightSchema)
 });

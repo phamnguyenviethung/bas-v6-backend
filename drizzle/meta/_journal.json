@@ -71,6 +71,13 @@
       "when": 1793964666714,
       "tag": "0009_serious_living_lightning",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794092610527,
+      "tag": "0010_aspiring_absorbing_man",
+      "breakpoints": true
     }
   ]
 }

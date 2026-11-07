@@ -23,6 +23,10 @@ export const MAX_BULK_APPROVAL_SIZE = 20;
 /** All valid confession statuses. Single source of truth for validation. */
 export const CONFESSION_STATUSES = ['pending', 'published', 'hidden', 'rejected'] as const;
 
+/** System-defined reaction codes. Icons are mapped on the client. */
+export const CONFESSION_REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'angry'] as const;
+export type ConfessionReaction = (typeof CONFESSION_REACTIONS)[number];
+
 /** Max length of an optional status-change reason note. */
 export const STATUS_REASON_MAX = 500;
 

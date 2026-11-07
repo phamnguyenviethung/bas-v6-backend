@@ -1,8 +1,20 @@
 import { relations } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex
+} from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { users } from './auth-schema';
 import { staffProfiles } from './staff-schema';
+import { CONFESSION_REACTIONS, type ConfessionReaction } from '../../../modules/confession/confession.constants';
 
 /** Confession lifecycle. Stored as text to mirror auth-schema's `role` column. */
 export type ConfessionStatus = 'pending' | 'published' | 'hidden' | 'rejected';
@@ -82,10 +94,47 @@ export const confessionStatusHistory = pgTable(
   (table) => [index('confession_status_history_confession_idx').on(table.confessionId, table.createdAt)]
 );
 
+export const confessionReactions = pgTable(
+  'confession_reactions',
+  {
+    confessionId: text('confession_id')
+      .notNull()
+      .references(() => confessions.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    reaction: text('reaction').$type<ConfessionReaction>().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull()
+  },
+  (table) => [
+    primaryKey({ columns: [table.confessionId, table.userId] }),
+    index('confession_reactions_confession_reaction_idx').on(table.confessionId, table.reaction),
+    check(
+      'confession_reactions_reaction_valid',
+      sql`${table.reaction} in (${sql.join(
+        CONFESSION_REACTIONS.map((code) => sql.raw(`'${code}'`)),
+        sql`, `
+      )})`
+    )
+  ]
+);
+
 export const confessionsRelations = relations(confessions, ({ many }) => ({
   media: many(confessionMedia),
   statusHistory: many(confessionStatusHistory),
-  categoryLinks: many(confessionCategoryLinks)
+  categoryLinks: many(confessionCategoryLinks),
+  reactions: many(confessionReactions)
+}));
+
+export const confessionReactionsRelations = relations(confessionReactions, ({ one }) => ({
+  confession: one(confessions, {
+    fields: [confessionReactions.confessionId],
+    references: [confessions.id]
+  })
 }));
 
 export const confessionMediaRelations = relations(confessionMedia, ({ one }) => ({

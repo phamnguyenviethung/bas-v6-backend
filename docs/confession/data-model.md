@@ -55,6 +55,22 @@ badge without joining `confession_media` on every list query.
 All dimension/size/duration fields are populated from Cloudinary's own metadata at
 create time (never from the client), so the stored values are trustworthy.
 
+## `confession_reactions`
+
+One reaction per staff user per confession. Emote codes are system-defined in
+`CONFESSION_REACTIONS` (`like`, `love`, `haha`, `wow`, `sad`, `angry`); icons live in the dashboard.
+
+| Column          | Type                             | Notes                                       |
+| --------------- | -------------------------------- | ------------------------------------------- |
+| `confession_id` | text, not null, FK               | `confessions.id`, cascade delete            |
+| `user_id`       | text, not null, FK               | `users.id`, cascade delete                  |
+| `reaction`      | text, not null                   | Check constraint limits it to the code list |
+| `created_at`    | timestamp, not null, default now |                                             |
+| `updated_at`    | timestamp, not null, default now | Bumped when the user switches emote         |
+
+Primary key `(confession_id, user_id)` enforces one emote per user per confession; index
+`confession_reactions_confession_reaction_idx` on `(confession_id, reaction)`.
+
 ## Relations
 
 - `confessionsRelations`: `confessions` → **many** `confessionMedia` (exposed as `media`).
