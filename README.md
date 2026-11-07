@@ -38,12 +38,13 @@ in the dashboard to create later staff accounts and manage their access.
 - `/api/admin/confessions/summary`: live status counts.
 - `POST /api/admin/confessions/approve`: approve up to 20 pending confessions at once; all status changes and audit entries commit together.
 - `/api/admin/confessions/:id`: full moderation detail; `/status` updates and `/history` reads the audit trail.
-- `/api/staff`: admin-only account/profile CRUD and typed filters.
-- `/api/staff/me`: current active staff identity, profile and live roles.
+- `/api/staff`: Super Admin-only account/profile CRUD and typed filters.
+- `/api/staff/me`: current active identity, profile, roles, `isSuperAdmin` and effective `permissions`.
+- `GET /api/permissions`: static permission catalogue (code, name, description, implied codes).
 - `PUT /api/staff/:id/roles`: replace all role assignments.
-- `/api/roles`: admin-only role catalogue CRUD. Role codes are immutable; system roles cannot be removed.
+- `/api/roles`: Super Admin-only role CRUD; create/update accept `permissions[]`. Role codes are immutable; system roles cannot be removed.
 
-New submissions start pending and appear in the public feed after approval. The existing status/history endpoints also require staff/admin roles.
+New submissions start pending and appear in the public feed after approval. Reading CFS needs `confessions:read`; every CFS write needs `confessions:manage`.
 Frontend clients are generated from these response schemas with Orval in the frontend repository.
 
 ## Verify
@@ -66,16 +67,29 @@ It does not exercise a live Google account or replace checks against configured 
 Better Auth and its Drizzle adapter are pinned to 1.7.16. Identity stays in `users`/`accounts`;
 `staff_profiles` owns optional positive `generation`, date-only `dob`, nullable `sex` (`male`, `female`, `other`),
 `isActive` (default true), and `workingStatus` (`active`/`inactive`, default active). Work status does not lock login.
-The `roles` catalogue and `staff_roles` join allow multiple roles without a hierarchy or role level.
-Only `admin` and `staff` currently grant permissions: admin manages people/roles and moderation, staff moderates.
-Custom role codes carry no access until supported in code. Existing legacy role/ban columns are retained but ignored.
+The `roles` catalogue and `staff_roles` join allow multiple roles without a hierarchy. Roles carry permissions
+via `role_permissions`; a user's permissions are the union over all roles. Role names (including `admin`) grant nothing.
+
+| Permission           | Grants                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| `confessions:read`   | View CFS, history, analytics and categories (read-only)                                       |
+| `confessions:manage` | Everything in read, plus approve, change status, assign categories, re-classify, AI highlight |
+| `content:manage`     | View and manage FAQs                                                                          |
+
+`users.is_super_admin` bypasses all role/permission checks and is the only way to manage staff, roles, CFS categories
+(CRUD) and site appearance. Permissions are loaded from the database on every request, so cookie and JWT holders see
+changes immediately. Grant access by creating a role with permissions, assigning it to a user, or setting the flag
+via `PATCH /api/staff/:id` (`isSuperAdmin`). The last active Super Admin cannot be removed, locked or unflagged,
+and nobody can unflag themselves. Local bootstrap: `scripts/create-admin.ts` creates a Super Admin.
+Migration `0009` promotes existing `admin`-role users to Super Admin and gives `staff` the read permission only.
+Existing legacy role/ban columns are retained but ignored.
 
 `POST /api/staff` accepts `{ name, email, password?, profile?, roleIds? }`; omitted roles default to staff,
 an empty role list gives no workspace permission, and an omitted password creates a Google-only account.
 `PATCH /api/staff/:id` accepts only `{ name?, email?, profile? }`. Changing email clears its verification and
 unlinks Google so the previous Google identity cannot keep access under a newly allowlisted address.
 Self-deletion, self-deactivation and self-role changes are denied. Access-changing writes use a transaction lock
-and recheck the acting admin to prevent concurrent privilege changes bypassing these checks.
+and recheck the acting Super Admin to prevent concurrent privilege changes bypassing these checks.
 
 Sessions live only in an encrypted HttpOnly cookie for a fixed eight hours, without rolling renewal.
 The adapter never persists session data, including through transaction or atomic adapter methods.

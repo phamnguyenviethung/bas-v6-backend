@@ -2,6 +2,8 @@ import { beforeEach, expect, mock, test } from 'bun:test';
 import { StaffError } from '@/modules/staff/staff.rules';
 const at = new Date('2026-01-01T00:00:00Z');
 const user = {
+  isSuperAdmin: false,
+  permissions: [],
   id: 'u1',
   name: 'Staff',
   email: 'staff@example.test',

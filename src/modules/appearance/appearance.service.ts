@@ -1,3 +1,4 @@
+import { requireSuperAdmin, staffTransaction } from '../staff/staff.service';
 import { eq } from 'drizzle-orm';
 import db from '@/lib/db/orm';
 import { siteAppearance } from '@/lib/db/schema';
@@ -7,11 +8,14 @@ export async function readAppearance() {
   return row ?? { ...defaultAppearance, updatedAt: null, updatedBy: null };
 }
 export async function saveAppearance(input: Appearance, actor: string) {
-  const values = { ...input, updatedAt: new Date(), updatedBy: actor };
-  const [row] = await db
-    .insert(siteAppearance)
-    .values({ id: 'confessions', ...values })
-    .onConflictDoUpdate({ target: siteAppearance.id, set: values })
-    .returning();
-  return row!;
+  return staffTransaction(async (tx) => {
+    await requireSuperAdmin(tx, actor);
+    const values = { ...input, updatedAt: new Date(), updatedBy: actor };
+    const [row] = await tx
+      .insert(siteAppearance)
+      .values({ id: 'confessions', ...values })
+      .onConflictDoUpdate({ target: siteAppearance.id, set: values })
+      .returning();
+    return row!;
+  });
 }

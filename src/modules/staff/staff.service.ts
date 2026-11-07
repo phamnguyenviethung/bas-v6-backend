@@ -2,14 +2,16 @@ import { and, asc, count, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm'
 import { hashPassword } from 'better-auth/crypto';
 import db from '@/lib/db/orm';
 import { accounts, users } from '@/lib/db/schema/auth-schema';
-import { roles, staffProfiles, staffRoles } from '@/lib/db/schema/staff-schema';
+import { roles, rolePermissions, staffProfiles, staffRoles } from '@/lib/db/schema/staff-schema';
 import type { CreateStaffInput, ListStaffQuery, UpdateStaffInput } from './staff.schema';
 import { StaffError, normalizeProfile, validateProfile, validateRoleIds } from './staff.rules';
+import { effectivePermissions, type PermissionCode } from '@/lib/access-control';
 export { StaffError } from './staff.rules';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Executor = typeof db | Transaction;
+export type Executor = typeof db | Transaction;
 const identityColumns = {
+  isSuperAdmin: users.isSuperAdmin,
   id: users.id,
   name: users.name,
   email: users.email,
@@ -20,8 +22,12 @@ const identityColumns = {
   profile: staffProfiles
 };
 
+type RoleWithPermissions = typeof roles.$inferSelect & { permissions: PermissionCode[] };
+export async function grantsForRoles(ids: string[], executor: Executor = db) {
+  return ids.length ? executor.select().from(rolePermissions).where(inArray(rolePermissions.roleId, ids)) : [];
+}
 async function roleMap(ids: string[], executor: Executor) {
-  const map = new Map<string, (typeof roles.$inferSelect)[]>();
+  const map = new Map<string, RoleWithPermissions[]>();
   if (!ids.length) return map;
   const assignments = await executor
     .select({ userId: staffRoles.userId, role: roles })
@@ -29,8 +35,16 @@ async function roleMap(ids: string[], executor: Executor) {
     .innerJoin(roles, eq(roles.id, staffRoles.roleId))
     .where(inArray(staffRoles.userId, ids))
     .orderBy(asc(roles.code));
-  for (const assignment of assignments)
-    map.set(assignment.userId, [...(map.get(assignment.userId) ?? []), assignment.role]);
+  const grants = await grantsForRoles([...new Set(assignments.map(({ role }) => role.id))], executor);
+  for (const assignment of assignments) {
+    const role = {
+      ...assignment.role,
+      permissions: effectivePermissions(
+        grants.filter((g) => g.roleId === assignment.role.id).map((g) => g.permissionCode)
+      )
+    };
+    map.set(assignment.userId, [...(map.get(assignment.userId) ?? []), role]);
+  }
   return map;
 }
 export async function getStaff(id: string, executor: Executor = db) {
@@ -40,7 +54,17 @@ export async function getStaff(id: string, executor: Executor = db) {
     .innerJoin(staffProfiles, eq(users.id, staffProfiles.userId))
     .where(eq(users.id, id));
   if (!person) throw new StaffError(404, 'Staff member not found');
-  return { user: { ...person, roles: (await roleMap([id], executor)).get(id) ?? [] } };
+  const assigned = (await roleMap([id], executor)).get(id) ?? [];
+  return {
+    user: {
+      ...person,
+      roles: assigned,
+      permissions: effectivePermissions(
+        assigned.flatMap((role) => role.permissions),
+        person.isSuperAdmin
+      )
+    }
+  };
 }
 export async function listStaff(query: ListStaffQuery) {
   const { limit = 20, offset = 0 } = query;
@@ -88,7 +112,17 @@ export async function listStaff(query: ListStaffQuery) {
         tx
       );
       return {
-        users: people.map((user) => ({ ...user, roles: assignments.get(user.id) ?? [] })),
+        users: people.map((user) => {
+          const assigned = assignments.get(user.id) ?? [];
+          return {
+            ...user,
+            roles: assigned,
+            permissions: effectivePermissions(
+              assigned.flatMap((role) => role.permissions),
+              user.isSuperAdmin
+            )
+          };
+        }),
         total: total?.count ?? 0,
         limit,
         offset
@@ -105,7 +139,7 @@ function pgCode(error: unknown): string | undefined {
 export async function staffTransaction<T>(action: (tx: Transaction) => Promise<T>): Promise<T> {
   try {
     return await db.transaction(async (tx) => {
-      // Serialize access-changing writes, including role deletion, to protect the last admin.
+      // Serialize access-changing writes, including role deletion, to protect the last Super Admin.
       await tx.execute(sql`select pg_advisory_xact_lock(180426, 1)`);
       return action(tx);
     });
@@ -115,25 +149,29 @@ export async function staffTransaction<T>(action: (tx: Transaction) => Promise<T
     throw error;
   }
 }
-async function requireAdmin(tx: Transaction, actorId: string) {
+export async function requireSuperAdmin(tx: Transaction, actorId: string) {
   const [actor] = await tx
     .select({ id: users.id })
     .from(users)
     .innerJoin(staffProfiles, eq(users.id, staffProfiles.userId))
-    .innerJoin(staffRoles, eq(users.id, staffRoles.userId))
-    .innerJoin(roles, eq(roles.id, staffRoles.roleId))
-    .where(and(eq(users.id, actorId), eq(staffProfiles.isActive, true), eq(roles.code, 'admin')));
-  if (!actor) throw new StaffError(403, 'Administrator access required');
+    .where(
+      and(
+        eq(users.id, actorId),
+        eq(users.isSuperAdmin, true),
+        eq(staffProfiles.isActive, true),
+        eq(staffProfiles.onboardingCompleted, true)
+      )
+    );
+  if (!actor) throw new StaffError(403, 'Super Admin access required');
 }
-async function ensureAnotherAdmin(tx: Transaction, targetId: string) {
+async function ensureAnotherSuperAdmin(tx: Transaction, targetId: string) {
   const [other] = await tx
-    .select({ id: staffProfiles.userId })
-    .from(staffProfiles)
-    .innerJoin(staffRoles, eq(staffRoles.userId, staffProfiles.userId))
-    .innerJoin(roles, eq(roles.id, staffRoles.roleId))
-    .where(and(ne(staffProfiles.userId, targetId), eq(staffProfiles.isActive, true), eq(roles.code, 'admin')))
+    .select({ id: users.id })
+    .from(users)
+    .innerJoin(staffProfiles, eq(users.id, staffProfiles.userId))
+    .where(and(ne(users.id, targetId), eq(users.isSuperAdmin, true), eq(staffProfiles.isActive, true)))
     .limit(1);
-  if (!other) throw new StaffError(409, 'At least one active administrator must remain');
+  if (!other) throw new StaffError(409, 'At least one active Super Admin must remain');
 }
 async function checkedRoles(tx: Transaction, ids: string[]) {
   validateRoleIds(ids);
@@ -150,13 +188,8 @@ export async function createStaff(input: CreateStaffInput, actorId?: string) {
     throw new StaffError(422, 'Password must contain 8–128 characters');
   const password = input.password === undefined ? undefined : await hashPassword(input.password);
   return staffTransaction(async (tx) => {
-    if (actorId) await requireAdmin(tx, actorId);
-    else {
-      // Local bootstrap is the only caller without an actor. It can only create an admin.
-      const requested = await checkedRoles(tx, input.roleIds ?? []);
-      if (!requested.some((role) => role.code === 'admin'))
-        throw new StaffError(403, 'Bootstrap requires the admin role');
-    }
+    if (actorId) await requireSuperAdmin(tx, actorId);
+    else if (input.isSuperAdmin !== true) throw new StaffError(403, 'Local bootstrap requires Super Admin');
     let roleIds = input.roleIds;
     if (roleIds === undefined) {
       const [staff] = await tx.select().from(roles).where(eq(roles.code, 'staff'));
@@ -165,7 +198,7 @@ export async function createStaff(input: CreateStaffInput, actorId?: string) {
     }
     await checkedRoles(tx, roleIds);
     const id = crypto.randomUUID();
-    await tx.insert(users).values({ id, name, email });
+    await tx.insert(users).values({ id, name, email, isSuperAdmin: input.isSuperAdmin ?? false });
     await tx.insert(staffProfiles).values({ ...normalizeProfile(input.profile), userId: id });
     if (password)
       await tx
@@ -179,13 +212,18 @@ export async function updateStaff(id: string, input: UpdateStaffInput, actorId: 
   validateProfile(input.profile);
   if (input.name !== undefined && !input.name.trim()) throw new StaffError(422, 'Name cannot be empty');
   return staffTransaction(async (tx) => {
-    await requireAdmin(tx, actorId);
+    await requireSuperAdmin(tx, actorId);
     const { user } = await getStaff(id, tx);
     if (input.profile?.isActive === false) {
       if (id === actorId) throw new StaffError(403, 'You cannot deactivate yourself');
-      if (user.roles.some((role) => role.code === 'admin')) await ensureAnotherAdmin(tx, id);
+      if (user.isSuperAdmin) await ensureAnotherSuperAdmin(tx, id);
+    }
+    if (input.isSuperAdmin === false && user.isSuperAdmin) {
+      if (id === actorId) throw new StaffError(403, 'You cannot remove your own Super Admin flag');
+      await ensureAnotherSuperAdmin(tx, id);
     }
     const identity: Partial<typeof users.$inferInsert> = {};
+    if (input.isSuperAdmin !== undefined) identity.isSuperAdmin = input.isSuperAdmin;
     if (input.name !== undefined) identity.name = input.name.trim();
     if (input.email !== undefined && input.email.trim().toLowerCase() !== user.email) {
       identity.email = input.email.trim().toLowerCase();
@@ -208,12 +246,10 @@ export async function updateStaff(id: string, input: UpdateStaffInput, actorId: 
 }
 export async function setStaffRoles(id: string, roleIds: string[], actorId: string) {
   return staffTransaction(async (tx) => {
-    await requireAdmin(tx, actorId);
+    await requireSuperAdmin(tx, actorId);
     const { user } = await getStaff(id, tx);
     if (id === actorId) throw new StaffError(403, 'You cannot change your own roles');
-    const selected = await checkedRoles(tx, roleIds);
-    if (user.roles.some((role) => role.code === 'admin') && !selected.some((role) => role.code === 'admin'))
-      await ensureAnotherAdmin(tx, id);
+    await checkedRoles(tx, roleIds);
     await tx.delete(staffRoles).where(eq(staffRoles.userId, id));
     if (roleIds.length) await tx.insert(staffRoles).values(roleIds.map((roleId) => ({ userId: id, roleId })));
     await tx.update(staffProfiles).set({ updatedAt: new Date() }).where(eq(staffProfiles.userId, id));
@@ -222,15 +258,14 @@ export async function setStaffRoles(id: string, roleIds: string[], actorId: stri
 }
 export async function deleteStaff(id: string, actorId: string) {
   return staffTransaction(async (tx) => {
-    await requireAdmin(tx, actorId);
+    await requireSuperAdmin(tx, actorId);
     if (id === actorId) throw new StaffError(403, 'You cannot delete yourself');
     const { user } = await getStaff(id, tx);
-    if (user.roles.some((role) => role.code === 'admin')) await ensureAnotherAdmin(tx, id);
+    if (user.isSuperAdmin) await ensureAnotherSuperAdmin(tx, id);
     await tx.delete(users).where(eq(users.id, id));
     return { success: true };
   });
 }
-export { requireAdmin };
 
 /** Email-only Google allowlist import. Existing identities and their access are never changed. */
 export async function importStaff(emails: string[], actorId: string) {
@@ -239,7 +274,7 @@ export async function importStaff(emails: string[], actorId: string) {
   if (normalized.some((email) => email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
     throw new StaffError(422, 'Enter valid email addresses');
   return staffTransaction(async (tx) => {
-    await requireAdmin(tx, actorId);
+    await requireSuperAdmin(tx, actorId);
     const [staffRole] = await tx.select().from(roles).where(eq(roles.code, 'staff'));
     if (!staffRole) throw new StaffError(409, 'Default staff role is missing; run migrations');
     const existing = await tx

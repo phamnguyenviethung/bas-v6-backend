@@ -1,6 +1,5 @@
 import { Elysia, status, t } from 'elysia';
-import { authenticated, authorized } from '@/lib/auth-guard';
-import { Role } from '@/lib/staff-access';
+import { authenticated, superAdmin } from '@/lib/auth-guard';
 import {
   createStaff,
   importStaff,
@@ -30,7 +29,7 @@ import {
 
 const id = t.Object({ id: t.String({ minLength: 1 }) });
 const adminRoutes = new Elysia({ name: 'modules.staff.admin' })
-  .use(authorized(Role.ADMIN))
+  .use(superAdmin())
   .get('/', ({ query }) => listStaff(query), {
     query: listStaffQuerySchema,
     response: t.Object({ users: t.Array(staffUserSchema), total: t.Number(), limit: t.Number(), offset: t.Number() }),

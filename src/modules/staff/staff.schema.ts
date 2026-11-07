@@ -1,5 +1,6 @@
 import { avatarStyleIds } from './avatar-styles';
 import { t } from 'elysia';
+import { permissionsSchema } from '../permissions/permissions.schema';
 
 export const profilePatchSchema = t.Object(
   {
@@ -15,6 +16,7 @@ export const profilePatchSchema = t.Object(
 );
 export type ProfilePatch = typeof profilePatchSchema.static;
 export const roleSchema = t.Object({
+  permissions: permissionsSchema,
   id: t.String(),
   code: t.String(),
   name: t.String(),
@@ -39,6 +41,8 @@ export const staffProfileSchema = t.Object({
   updatedAt: t.Date()
 });
 export const staffUserSchema = t.Object({
+  isSuperAdmin: t.Boolean(),
+  permissions: permissionsSchema,
   id: t.String(),
   name: t.String(),
   email: t.String(),
@@ -56,6 +60,7 @@ export const createStaffSchema = t.Object(
     name: t.String({ minLength: 1, maxLength: 200 }),
     email: t.String({ format: 'email', maxLength: 320 }),
     password: t.Optional(t.String({ minLength: 8, maxLength: 128 })),
+    isSuperAdmin: t.Optional(t.Boolean()),
     profile: t.Optional(profilePatchSchema),
     roleIds: t.Optional(roleIdsSchema)
   },
@@ -66,6 +71,7 @@ export const updateStaffSchema = t.Object(
   {
     name: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
     email: t.Optional(t.String({ format: 'email', maxLength: 320 })),
+    isSuperAdmin: t.Optional(t.Boolean()),
     profile: t.Optional(profilePatchSchema)
   },
   { additionalProperties: false, minProperties: 1 }

@@ -1,6 +1,7 @@
+import { accessDeniedSchema } from '../permissions/permissions.schema';
 import { Elysia, status, t } from 'elysia';
-import { authorized } from '@/lib/auth-guard';
-import { Role } from '@/lib/auth';
+import { permitted } from '@/lib/auth-guard';
+import { permissionDenied } from '@/lib/access-guards';
 import { highlightConfession, withAiHighlights } from './ai-highlight.service';
 import { getPendingInsights, pendingInsightsSchema } from './pending-insights.service';
 import { getModerationAnalytics, moderationAnalyticsSchema } from './analytics.service';
@@ -47,7 +48,7 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     if (error instanceof ConfessionError || error instanceof CategoryError)
       return status(error.status, { message: error.message });
   })
-  .use(authorized(Role.STAFF, Role.ADMIN))
+  .use(permitted('confessions:read'))
   .model({
     ModerationConfession: moderationConfessionSchema,
     ModerationPage: moderationPageSchema,
@@ -104,15 +105,16 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     }
   )
   .post('/approve', ({ body, session }) => approveConfessions(body.ids, session.sub as string), {
+    beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
     body: t.Object({
       ids: t.Array(t.String({ minLength: 1 }), { minItems: 1, maxItems: MAX_BULK_APPROVAL_SIZE, uniqueItems: true })
     }),
-    response: t.Object({ approvedIds: t.Array(t.String()) }),
+    response: { 200: t.Object({ approvedIds: t.Array(t.String()) }), 403: accessDeniedSchema },
     detail: { summary: 'Approve and publish a selection of pending confessions', tags: ['Moderation'] }
   })
   .get('/:id', async ({ params }) => (await withModerationExtras([await getModerationConfession(params.id)]))[0]!, {
     params: t.Object({ id: t.String({ minLength: 1 }) }),
-    response: 'ModerationConfession',
+    response: { 200: 'ModerationConfession', 403: accessDeniedSchema },
     detail: { summary: 'Open a confession for moderation', tags: ['Moderation'] }
   })
   .patch(
@@ -124,29 +126,33 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
         ])
       )[0]!,
     {
+      beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
       params: t.Object({ id: t.String({ minLength: 1 }) }),
       body: t.Object({ status: statusSchema, reason: t.Optional(t.String({ maxLength: STATUS_REASON_MAX })) }),
-      response: 'ModerationConfession',
+      response: { 200: 'ModerationConfession', 403: accessDeniedSchema },
       detail: { summary: 'Update a confession status', tags: ['Moderation'] }
     }
   )
   .put('/:id/categories', ({ params, body }) => replaceCategories(params.id, body.categoryIds), {
+    beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
     params: t.Object({ id: t.String({ minLength: 1 }) }),
     body: t.Object(
       { categoryIds: t.Array(t.String({ minLength: 1 }), { uniqueItems: true }) },
       { additionalProperties: false }
     ),
-    response: t.Object({ success: t.Boolean() }),
+    response: { 200: t.Object({ success: t.Boolean() }), 403: accessDeniedSchema },
     detail: { tags: ['Moderation'], summary: 'Replace confession categories manually' }
   })
   .post('/:id/classification/retry', async ({ params }) => status(202, await retryClassification(params.id)), {
+    beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
     params: t.Object({ id: t.String({ minLength: 1 }) }),
-    response: { 202: t.Object({ accepted: t.Boolean() }) },
+    response: { 202: t.Object({ accepted: t.Boolean() }), 403: accessDeniedSchema },
     detail: { tags: ['Moderation'], summary: 'Request AI category classification' }
   })
   .post('/:id/ai-highlight', ({ params, session }) => highlightConfession(params.id, session.sub as string), {
+    beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
     params: t.Object({ id: t.String({ minLength: 1 }) }),
-    response: aiHighlightSchema,
+    response: { 200: aiHighlightSchema, 403: accessDeniedSchema },
     detail: { summary: 'Summarize and highlight a confession with AI', tags: ['Moderation'] }
   })
   .get('/:id/history', ({ params }) => getConfessionStatusHistory(params.id), {

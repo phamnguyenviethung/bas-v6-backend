@@ -1,6 +1,6 @@
+import { StaffError } from '../staff/staff.rules';
 import { Elysia, status, t } from 'elysia';
-import { authorized } from '@/lib/auth-guard';
-import { Role } from '@/lib/staff-access';
+import { superAdmin } from '@/lib/auth-guard';
 import { publicAppearance, validAppearance } from './appearance.rules';
 import { readAppearance, saveAppearance } from './appearance.service';
 const fields = {
@@ -14,7 +14,8 @@ function adminAppearance(row: Awaited<ReturnType<typeof readAppearance>>) {
   return { ...publicAppearance(row), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
 }
 export const appearanceModule = new Elysia({ name: 'modules.appearance' })
-  .onError(({ code }) => {
+  .onError(({ code, error }) => {
+    if (error instanceof StaffError) return status(error.status, { message: error.message });
     if (code === 'UNKNOWN') return status(503, { message: 'Appearance temporarily unavailable' });
   })
   .get(
@@ -25,7 +26,7 @@ export const appearanceModule = new Elysia({ name: 'modules.appearance' })
     },
     { response: publicSchema, detail: { tags: ['Appearance'], summary: 'Read public Confessions appearance' } }
   )
-  .use(authorized(Role.ADMIN))
+  .use(superAdmin())
   .get(
     '/admin/site-appearance',
     async ({ set }) => {

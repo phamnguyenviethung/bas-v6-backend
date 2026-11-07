@@ -45,8 +45,8 @@ try {
   // Server-side API only; no public bootstrap endpoint or signup is enabled.
   const [admin] = await db.select().from(roles).where(eq(roles.code, 'admin'));
   if (!admin) throw new Error('Run database migrations first.');
-  await createStaff({ name, email, password, roleIds: [admin.id] });
-  console.log('Admin created. You can now sign in to the dashboard.');
+  await createStaff({ name, email, password, roleIds: [admin.id], isSuperAdmin: true });
+  console.log('Super Admin created. You can now sign in to the dashboard.');
 } catch {
   console.error('Could not create the admin. Check the database connection and whether the email is already used.');
   process.exitCode = 1;

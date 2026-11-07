@@ -1,6 +1,7 @@
 import { auth, betterAuthView, generateOpenAPISchema } from '@/lib/auth';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { staffModule } from '@/modules/staff/staff.module';
+import { permissionsModule } from '@/modules/permissions/permissions.module';
 import { rolesModule } from '@/modules/roles/roles.module';
 import openapi, { fromTypes } from '@elysia/openapi';
 import { cors } from '@elysiajs/cors';
@@ -50,6 +51,7 @@ const app = new Elysia()
       .use(moderationModule)
       .use(staffModule)
       .use(rolesModule)
+      .use(permissionsModule)
       .use(categoryModule)
       .use(appearanceModule)
       .use(faqModule)

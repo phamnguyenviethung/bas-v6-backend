@@ -6,7 +6,7 @@ if (!original || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(original)
   throw new Error('Requires local PostgreSQL');
 const control = new Pool({ connectionString: original, max: 1 });
 const name = `bas_faqs_${crypto.randomUUID().replaceAll('-', '')}`;
-let db: { $client: { end: () => Promise<void> } } | undefined;
+let db: { $client: { end: () => Promise<void>; query: (sql: string) => Promise<unknown> } } | undefined;
 let checks = 0;
 function check(value: unknown, message: string) {
   assert.ok(value, message);
@@ -35,9 +35,11 @@ try {
       name: 'FAQ Admin',
       email: 'faq-admin@example.test',
       password: 'Fixture-password-123',
-      roleIds: ['role-admin']
+      roleIds: ['role-admin'],
+      isSuperAdmin: true
     })
   ).user;
+  await db!.$client.query('update staff_profiles set onboarding_completed=true');
   const staff = (
     await createStaff(
       { name: 'FAQ Staff', email: 'faq-staff@example.test', password: 'Fixture-password-123' },
@@ -252,6 +254,8 @@ try {
     check((await call('/admin/faqs', 'GET', undefined, cookie)).status === 401, 'Deactivated admin cookie rejected');
     await sql.query('update staff_profiles set is_active=true where user_id=$1', [admin.id]);
     await sql.query('delete from staff_roles where user_id=$1', [admin.id]);
+    check((await call('/admin/faqs', 'GET', undefined, cookie)).status === 200, 'Super Admin flag works without roles');
+    await sql.query('update users set is_super_admin=false where id=$1', [admin.id]);
     check((await call('/admin/faqs', 'GET', undefined, cookie)).status === 403, 'Live role revocation enforced');
     console.log(`FAQ integration: ${checks} checks passed (disposable PostgreSQL, real cookie auth).`);
   } finally {

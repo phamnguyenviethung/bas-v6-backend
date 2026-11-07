@@ -105,14 +105,9 @@ try {
       name: 'Admin',
       email: 'admin@example.test',
       password: 'Integration-password-123',
-      roleIds: [adminRole]
+      roleIds: [adminRole],
+      isSuperAdmin: true
     })
-  ).user;
-  const staff = (
-    await service.createStaff(
-      { name: 'Staff', email: 'staff@example.test', password: 'Integration-password-123' },
-      admin.id
-    )
   ).user;
   const { cors } = await import('@elysiajs/cors');
   const app = new Elysia()
@@ -237,6 +232,12 @@ try {
       adminProfile.profile.onboardingCompletedAt?.getTime(),
     'Completion timestamp does not roll on retries'
   );
+  const staff = (
+    await service.createStaff(
+      { name: 'Staff', email: 'staff@example.test', password: 'Integration-password-123' },
+      admin.id
+    )
+  ).user;
   const importedResponse = await call('/staff/import', 'POST', {
     emails: ['new-import@example.test', 'NEW-IMPORT@example.test', staff.email]
   });
@@ -321,6 +322,17 @@ try {
 
   check((await call('/staff/', 'GET', undefined, staffCookie)).status === 403, 'Staff cookie cannot manage staff');
   // Real PostgreSQL + authenticated HTTP coverage for moderation metadata and live nicknames.
+  check(
+    (await call('/admin/confessions/approve', 'POST', { ids: ['missing'] }, staffCookie)).status === 403,
+    'Default staff cannot moderate'
+  );
+  const moderator = (
+    await roleService.createRole(
+      { code: 'moderator', name: 'Moderator', permissions: ['confessions:manage'] },
+      admin.id
+    )
+  ).role;
+  await service.setStaffRoles(staff.id, [staffRole, moderator.id], admin.id);
   await service.updateStaff(staff.id, { profile: { nickname: ' Mây ' } }, admin.id);
   check((await service.getStaff(staff.id)).user.profile.nickname === 'Mây', 'Nickname is trimmed on save');
   const firstPost = await confessionService.createConfession({
@@ -440,6 +452,8 @@ try {
   check((await jwtCall()).status === 403, 'JWT identity uses current staff permissions');
   check(staff.roles[0]?.code === 'staff', 'New staff defaults to staff role');
   await service.setStaffRoles(staff.id, [staffRole, adminRole], admin.id);
+  check((await jwtCall()).status === 403, 'Admin role name alone grants no system access');
+  await service.updateStaff(staff.id, { isSuperAdmin: true }, admin.id);
   check((await jwtCall()).status === 200, 'Existing JWT immediately receives newly assigned live permissions');
   check((await loadStaffAccess(staff.id))?.roles.length === 2, 'Multiple live roles applied');
   const list = await service.listStaff({ roleId: staffRole, limit: 20 });
@@ -611,14 +625,23 @@ try {
   );
   check((await sqlClient.query('select * from sessions')).rowCount === 0, 'All auth flows leave sessions table empty');
   const racerA = (
-    await service.createStaff({ name: 'Racer A', email: 'racer-a@example.test', roleIds: [adminRole] }, admin.id)
+    await service.createStaff(
+      { name: 'Racer A', email: 'racer-a@example.test', roleIds: [adminRole], isSuperAdmin: true },
+      admin.id
+    )
   ).user;
   const racerB = (
-    await service.createStaff({ name: 'Racer B', email: 'racer-b@example.test', roleIds: [adminRole] }, admin.id)
+    await service.createStaff(
+      { name: 'Racer B', email: 'racer-b@example.test', roleIds: [adminRole], isSuperAdmin: true },
+      admin.id
+    )
   ).user;
+  await sqlClient.query('update staff_profiles set onboarding_completed=true where user_id=any($1)', [
+    [racerA.id, racerB.id]
+  ]);
   const race = await Promise.allSettled([
-    service.setStaffRoles(racerA.id, [staffRole], racerB.id),
-    service.setStaffRoles(racerB.id, [staffRole], racerA.id)
+    service.updateStaff(racerA.id, { isSuperAdmin: false }, racerB.id),
+    service.updateStaff(racerB.id, { isSuperAdmin: false }, racerA.id)
   ]);
   check(
     race.filter((result) => result.status === 'fulfilled').length === 1,

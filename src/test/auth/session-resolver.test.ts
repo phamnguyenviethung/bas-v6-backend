@@ -3,14 +3,20 @@ import { resolveRequestSession, sessionHasRole } from '@/lib/session-resolver';
 const request = new Request('http://localhost');
 test('cookie identity resolves live roles and ignores cached or JWT roles', async () => {
   const jwtSession = mock(async () => ({ sub: 'stale', role: 'admin' }));
-  const staffAccess = mock(async (id: string) => ({ sub: id, roles: ['staff'], onboardingCompleted: true }));
+  const staffAccess = mock(async (id: string) => ({
+    sub: id,
+    roles: ['staff'],
+    permissions: [],
+    isSuperAdmin: false,
+    onboardingCompleted: true
+  }));
   expect(
     await resolveRequestSession(request, {
       webSession: async () => ({ user: { id: 'current', role: 'admin' } }),
       jwtSession,
       staffAccess
     })
-  ).toEqual({ sub: 'current', roles: ['staff'], onboardingCompleted: true });
+  ).toEqual({ sub: 'current', roles: ['staff'], permissions: [], isSuperAdmin: false, onboardingCompleted: true });
   expect(jwtSession).not.toHaveBeenCalled();
   expect(staffAccess).toHaveBeenCalledWith('current');
 });
@@ -18,11 +24,19 @@ test('JWT fallback also loads live access; inactive and deleted profiles are den
   const dependencies = {
     webSession: async () => null,
     jwtSession: async () => ({ sub: 'api', role: 'admin' }),
-    staffAccess: async (id: string) => ({ sub: id, roles: ['staff'], onboardingCompleted: true })
+    staffAccess: async (id: string) => ({
+      sub: id,
+      roles: ['staff'],
+      permissions: [],
+      isSuperAdmin: false,
+      onboardingCompleted: true
+    })
   };
   expect(await resolveRequestSession(request, dependencies)).toEqual({
     sub: 'api',
     roles: ['staff'],
+    permissions: [],
+    isSuperAdmin: false,
     onboardingCompleted: true
   });
   expect(await resolveRequestSession(request, { ...dependencies, staffAccess: async () => null })).toBeNull();

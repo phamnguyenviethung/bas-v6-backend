@@ -45,6 +45,16 @@ export const roles = pgTable('roles', {
     .$onUpdate(() => new Date())
     .notNull()
 });
+export const rolePermissions = pgTable(
+  'role_permissions',
+  {
+    roleId: text('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'cascade' }),
+    permissionCode: text('permission_code').notNull()
+  },
+  (table) => [primaryKey({ columns: [table.roleId, table.permissionCode] })]
+);
 export const staffRoles = pgTable(
   'staff_roles',
   {

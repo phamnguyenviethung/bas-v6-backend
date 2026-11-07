@@ -6,7 +6,7 @@ if (!original || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(original)
   throw new Error('Requires local PostgreSQL');
 const control = new Pool({ connectionString: original, max: 1 });
 const name = `bas_appearance_${crypto.randomUUID().replaceAll('-', '')}`;
-let db: { $client: { end: () => Promise<void> } } | undefined;
+let db: { $client: { end: () => Promise<void>; query: (sql: string) => Promise<unknown> } } | undefined;
 let checks = 0;
 const check = (value: unknown, message: string) => {
   assert.ok(value, message);
@@ -36,9 +36,11 @@ try {
       name: 'Theme Admin',
       email: 'theme-admin@example.test',
       password: 'Fixture-password-123',
-      roleIds: ['role-admin']
+      roleIds: ['role-admin'],
+      isSuperAdmin: true
     })
   ).user;
+  await db!.$client.query('update staff_profiles set onboarding_completed=true');
   const staff = (
     await createStaff(
       { name: 'Theme Staff', email: 'theme-staff@example.test', password: 'Fixture-password-123' },

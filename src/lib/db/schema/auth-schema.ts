@@ -15,6 +15,7 @@ export const users = pgTable('users', {
   username: text('username').unique(),
   displayUsername: text('display_username'),
   role: text('role'),
+  isSuperAdmin: boolean('is_super_admin').default(false).notNull(),
   banned: boolean('banned').default(false),
   banReason: text('ban_reason'),
   banExpires: timestamp('ban_expires')

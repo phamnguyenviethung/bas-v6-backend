@@ -1,7 +1,6 @@
 import { Elysia, status, t, ValidationError } from 'elysia';
 import { Value } from '@sinclair/typebox/value';
-import { authorized } from '@/lib/auth-guard';
-import { Role } from '@/lib/staff-access';
+import { permitted } from '@/lib/auth-guard';
 import { faqAdminSchema, faqPublicSchema, faqWriteSchema, validFaqItems } from './faq.schema';
 import { readFaqs, saveFaqs } from './faq.service';
 
@@ -27,7 +26,7 @@ export const faqModule = new Elysia({ name: 'modules.faqs' })
     },
     { response: faqPublicSchema, detail: { tags: ['Faqs'], summary: 'Read published FAQs' } }
   )
-  .use(authorized(Role.ADMIN))
+  .use(permitted('content:manage'))
   .get(
     '/admin/faqs',
     async ({ set }) => {

@@ -1,8 +1,8 @@
-import { auth, Role } from '@/lib/auth';
-import { resolveRequestSession, sessionHasRole } from './session-resolver';
+import { auth } from '@/lib/auth';
+import { resolveRequestSession } from './session-resolver';
 import type { ResolvedSession } from './session-resolver';
 import { loadStaffAccess } from './staff-access';
-import { Elysia, status } from 'elysia';
+import { createAccessGuards } from './access-guards';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 
 export type AuthSession = ResolvedSession;
@@ -45,36 +45,4 @@ const getRequestSession = (request: Request) => {
   return session;
 };
 
-const resolveSession = async (request: Request) => {
-  const session = await getRequestSession(request);
-  if (!session) throw new Error('Authenticated guard resolved without a valid session');
-  return session;
-};
-
-export const authenticated = ({ allowIncompleteOnboarding = false }: { allowIncompleteOnboarding?: boolean } = {}) =>
-  new Elysia({ name: `auth.guard.authenticated.${allowIncompleteOnboarding ? 'onboarding' : 'complete'}` })
-    .guard({
-      beforeHandle: async ({ request }) => {
-        const session = await getRequestSession(request);
-        if (!session) return status(401, { message: 'Unauthorized' });
-        if (!allowIncompleteOnboarding && !session.onboardingCompleted)
-          return status(403, { code: 'ONBOARDING_REQUIRED', message: 'Complete onboarding to access this workspace' });
-      }
-    })
-    .resolve(async ({ request }) => ({
-      session: await resolveSession(request)
-    }))
-    // `scoped` so the guard + resolved session propagate to the routes of the
-    // instance that `.use()`s this, not just routes defined inside here.
-    .as('scoped');
-
-export const authorized = (...roles: Role[]) =>
-  new Elysia({ name: `auth.guard.authorized.${roles.join('.')}` })
-    .use(authenticated())
-    .onBeforeHandle(({ session }) => {
-      if (!sessionHasRole(session, roles)) {
-        return status(403, { message: 'Forbidden' });
-      }
-    })
-    // Propagate the role check to the routes of the consuming instance too.
-    .as('scoped');
+export const { authenticated, permitted, superAdmin, authorized } = createAccessGuards(getRequestSession);

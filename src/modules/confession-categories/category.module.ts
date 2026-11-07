@@ -1,7 +1,6 @@
 import { Elysia, status, t } from 'elysia';
-import { authorized } from '@/lib/auth-guard';
-import { Role } from '@/lib/staff-access';
-import { sessionHasRole } from '@/lib/session-resolver';
+import { permitted } from '@/lib/auth-guard';
+import { superAdminDenied } from '@/lib/access-guards';
 import { CategoryError, categorySchema } from './category.schema';
 import { deleteCategory, listCategories, saveCategory } from './category.service';
 const fields = {
@@ -16,7 +15,7 @@ export const categoryModule = new Elysia({
   .onError(({ error }) => {
     if (error instanceof CategoryError) return status(error.status, { message: error.message });
   })
-  .use(authorized(Role.STAFF, Role.ADMIN))
+  .use(permitted('confessions:read'))
   .get(
     '/',
     ({ query }) =>
@@ -33,9 +32,7 @@ export const categoryModule = new Elysia({
       detail: { tags: ['ConfessionCategories'], summary: 'List confession categories' }
     }
   )
-  .onBeforeHandle(({ session }) => {
-    if (!sessionHasRole(session, [Role.ADMIN])) return status(403, { message: 'Forbidden' });
-  })
+  .onBeforeHandle(({ session }) => superAdminDenied(session))
   .post('/', async ({ body }) => status(201, await saveCategory(undefined, body)), {
     body: t.Object(fields, { additionalProperties: false }),
     response: { 201: t.Object({ category: categorySchema }) },

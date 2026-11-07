@@ -64,6 +64,13 @@
       "when": 1793956095459,
       "tag": "0008_melodic_inertia",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1793964666714,
+      "tag": "0009_serious_living_lightning",
+      "breakpoints": true
     }
   ]
 }

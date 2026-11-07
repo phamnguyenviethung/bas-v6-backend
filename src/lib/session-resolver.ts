@@ -1,4 +1,11 @@
-export type ResolvedSession = { sub: string; roles: string[]; onboardingCompleted: boolean };
+import { hasRole, type PermissionCode } from './access-control';
+export type ResolvedSession = {
+  sub: string;
+  roles: string[];
+  permissions: PermissionCode[];
+  isSuperAdmin: boolean;
+  onboardingCompleted: boolean;
+};
 
 type Dependencies = {
   webSession: (headers: Headers) => Promise<{ user: { id: string } } | null>;
@@ -16,6 +23,9 @@ export async function resolveRequestSession(
   return identity ? dependencies.staffAccess(identity.sub) : null;
 }
 
-export function sessionHasRole(session: { roles?: readonly string[] }, roles: readonly string[]): boolean {
-  return Boolean(session.roles?.some((role) => roles.includes(role)));
+export function sessionHasRole(
+  session: { roles?: readonly string[]; isSuperAdmin?: boolean },
+  roles: readonly string[]
+): boolean {
+  return hasRole(session, roles);
 }

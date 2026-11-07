@@ -268,42 +268,28 @@ mock.module('@/configs/logger.config', () => ({ default: loggerMock }));
 // =========================================================================
 // Deterministic auth guard: 401 unless `x-test-auth: ok` is present.
 // =========================================================================
-// A guard factory shared by `authenticated` and `authorized`: 401 unless the
-// `x-test-auth: ok` marker is present. The role argument is accepted but not
-// enforced here — Better Auth's admin plugin does the real role check, and the
-// staff service is mocked, so the marker alone is enough to exercise routes.
-const testGuard = (name: string) =>
-  new Elysia({ name }).guard({
-    beforeHandle: ({ request }: { request: Request }) => {
-      if (request.headers.get('x-test-auth') !== 'ok') {
-        return status(401, { message: 'Unauthorized' });
-      }
-    }
-  });
-
-// `authenticated` also resolves a fake session, mirroring the real guard
-// (auth-guard.ts), so routes reading `session.sub` work under test.
-const authenticatedGuard = (_options?: { allowIncompleteOnboarding?: boolean }) =>
-  testGuard('test.auth.guard.authenticated')
-    .resolve(({ request }) => ({
-      session: {
-        sub: 'test-user',
-        onboardingCompleted: true,
-        roles: (request.headers.get('x-test-role') ?? 'admin').split(',').map((role) => role.trim())
-      }
-    }))
-    .as('scoped');
-
-mock.module('@/lib/auth-guard', () => ({
-  authenticated: authenticatedGuard,
-  authorized: (...roles: string[]) =>
-    new Elysia({ name: 'test.auth.guard.authorized.' + roles.join('.') })
-      .use(authenticatedGuard())
-      .onBeforeHandle(({ session }) => {
-        if (!session.roles.some((role) => roles.includes(role))) return status(403, { message: 'Forbidden' });
-      })
-      .as('scoped')
-}));
+import { createAccessGuards } from '@/lib/access-guards';
+import { effectivePermissions } from '@/lib/access-control';
+const testGuards = createAccessGuards(async (request) => {
+  if (request.headers.get('x-test-auth') !== 'ok') return null;
+  const roles = (request.headers.get('x-test-role') ?? 'admin').split(',').map((role) => role.trim());
+  const isSuperAdmin =
+    request.headers.get('x-test-super-admin') === 'true' ||
+    (roles.includes('admin') && request.headers.get('x-test-super-admin') !== 'false');
+  const grants = request.headers.has('x-test-permissions')
+    ? request.headers.get('x-test-permissions')!.split(',')
+    : roles.includes('staff')
+      ? ['confessions:manage']
+      : [];
+  return {
+    sub: 'test-user',
+    onboardingCompleted: request.headers.get('x-test-onboarding') !== 'false',
+    roles,
+    isSuperAdmin,
+    permissions: effectivePermissions(grants, isSuperAdmin)
+  };
+});
+mock.module('@/lib/auth-guard', () => testGuards);
 
 // =========================================================================
 // Better Auth mock. The staff module imports `auth` from @/lib/auth, which
