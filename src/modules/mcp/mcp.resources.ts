@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { BasApiClient } from '../client/api-client.js';
+import type { McpApi } from './mcp.api';
 
-export function registerAllResources(server: McpServer, client: BasApiClient): void {
+export function registerAllResources(server: McpServer, client: McpApi): void {
   // Resource: bas://summary
   server.registerResource(
     'moderation-summary',

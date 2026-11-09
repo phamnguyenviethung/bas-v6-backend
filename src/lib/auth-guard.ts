@@ -29,7 +29,7 @@ export const getSessionFromBearer = async (request: Request): Promise<JWTPayload
 };
 
 const requestSessions = new WeakMap<Request, Promise<AuthSession | null>>();
-const getRequestSession = (request: Request) => {
+export const getRequestSession = (request: Request) => {
   let session = requestSessions.get(request);
   if (!session) {
     session = resolveRequestSession(request, {

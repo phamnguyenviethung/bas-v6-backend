@@ -270,7 +270,7 @@ mock.module('@/configs/logger.config', () => ({ default: loggerMock }));
 // =========================================================================
 import { createAccessGuards } from '@/lib/access-guards';
 import { effectivePermissions } from '@/lib/access-control';
-const testGuards = createAccessGuards(async (request) => {
+const getTestSession = async (request: Request) => {
   if (request.headers.get('x-test-auth') !== 'ok') return null;
   const roles = (request.headers.get('x-test-role') ?? 'admin').split(',').map((role) => role.trim());
   const isSuperAdmin =
@@ -288,7 +288,8 @@ const testGuards = createAccessGuards(async (request) => {
     isSuperAdmin,
     permissions: effectivePermissions(grants, isSuperAdmin)
   };
-});
+};
+const testGuards = { ...createAccessGuards(getTestSession), getRequestSession: getTestSession };
 mock.module('@/lib/auth-guard', () => testGuards);
 
 // =========================================================================

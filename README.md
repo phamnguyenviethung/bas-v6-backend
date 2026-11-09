@@ -47,6 +47,12 @@ in the dashboard to create later staff accounts and manage their access.
 New submissions start pending and appear in the public feed after approval. Reading CFS needs `confessions:read`; every CFS write needs `confessions:manage`.
 Frontend clients are generated from these response schemas with Orval in the frontend repository.
 
+## MCP server
+
+The Streamable HTTP MCP endpoint runs inside this API process at `POST /mcp` (stateless, no separate service or port).
+Authenticate with a staff account: `Authorization: Bearer cfs_pat_…` (personal key from `POST /api/staff/me/mcp-key/regenerate`),
+a dashboard session cookie, or a JWT. Each tool re-checks `confessions:read` / `confessions:manage` for that account.
+
 ## Verify
 
 ```sh

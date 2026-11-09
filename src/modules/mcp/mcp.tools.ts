@@ -1,8 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { BasApiClient } from '../client/api-client.js';
+import type { McpApi } from './mcp.api';
 
-export function registerAllTools(server: McpServer, client: BasApiClient): void {
+export function registerAllTools(server: McpServer, client: McpApi): void {
   // 1. get_moderation_summary
   server.registerTool(
     'get_moderation_summary',

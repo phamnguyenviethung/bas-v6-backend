@@ -1,8 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { BasApiClient } from '../client/api-client.js';
+import type { McpApi } from './mcp.api';
 
-export function registerAllPrompts(server: McpServer, client: BasApiClient): void {
+export function registerAllPrompts(server: McpServer, client: McpApi): void {
   // Prompt 1: review_confessions_batch
   server.registerPrompt(
     'review_confessions_batch',

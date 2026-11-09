@@ -11,6 +11,7 @@ import { corsOrigins } from './configs/origins.config';
 import { faqModule } from './modules/faqs/faq.module';
 import { appearanceModule } from './modules/appearance/appearance.module';
 import { moderationModule } from './modules/confession/moderation.module';
+import { mcpModule } from './modules/mcp/mcp.module';
 
 const app = new Elysia()
   .use(cors({ origin: corsOrigins, credentials: true }))
@@ -44,6 +45,7 @@ const app = new Elysia()
       hide: true
     }
   })
+  .use(mcpModule)
   .group('/api', (app) =>
     app
       .get('/', () => ({ status: 'ok' }))

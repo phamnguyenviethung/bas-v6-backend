@@ -5,6 +5,7 @@
     "@better-auth/drizzle-adapter": "1.7.16",
     "@elysia/openapi": "^1.4.15",
     "@elysiajs/cors": "^1.4.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@openrouter/sdk": "^1.5.50",
     "@sinclair/typebox": "^0.34.52",
     "better-auth": "1.7.16",
@@ -18,7 +19,8 @@
     "pg": "^8.20.0",
     "prettier": "^3.8.3",
     "winston": "^3.19.0",
-    "winston-transport-discord": "^1.0.3"
+    "winston-transport-discord": "^1.0.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.0.1",
@@ -47,7 +49,6 @@
     "docker:run": "docker run --env-file .env bas-v6-backend",
     "db:seed:confessions": "bun --env-file=.env.local scripts/seed-confessions.ts",
     "staff:create-admin": "bun --env-file=.env.local scripts/create-admin.ts",
-    "mcp": "bun run mcp-server/src/index.ts",
     "test:integration": "bun --env-file=.env.local scripts/test-staff.integration.ts",
     "test:classification:integration": "bun --env-file=.env.local scripts/test-classification.integration.ts",
     "test:classification:live": "bun --env-file=.env.local scripts/test-classification.live.ts",

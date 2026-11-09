@@ -2,7 +2,8 @@ import { accessDeniedSchema } from '../permissions/permissions.schema';
 import { Elysia, status, t } from 'elysia';
 import { permitted } from '@/lib/auth-guard';
 import { permissionDenied } from '@/lib/access-guards';
-import { highlightConfession, withAiHighlights } from './ai-highlight.service';
+import { highlightConfession } from './ai-highlight.service';
+import { withModerationExtras } from './moderation.service';
 import { getPendingInsights, pendingInsightsSchema } from './pending-insights.service';
 import { getModerationAnalytics, moderationAnalyticsSchema } from './analytics.service';
 import {
@@ -14,7 +15,7 @@ import {
   reactionSummarySchema,
   statusActorSchema
 } from './confession.schema';
-import { setReaction, withReactions } from './reaction.service';
+import { setReaction } from './reaction.service';
 import { MAX_BULK_APPROVAL_SIZE, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
 import {
   approveConfessions,
@@ -27,14 +28,8 @@ import {
 } from './confession.service';
 
 import { CategoryError } from '../confession-categories/category.schema';
-import {
-  replaceCategories,
-  retryClassification,
-  withClassifications
-} from '../confession-categories/classification.service';
+import { replaceCategories, retryClassification } from '../confession-categories/classification.service';
 
-const withModerationExtras = async <T extends { id: string }>(items: T[], userId: string) =>
-  withReactions(await withAiHighlights(await withClassifications(items)), userId);
 const statusSchema = confessionSchema.properties.status;
 export const historySchema = t.Object({
   id: t.String(),
