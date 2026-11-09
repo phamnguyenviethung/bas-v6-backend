@@ -24,7 +24,7 @@ export const MAX_BULK_APPROVAL_SIZE = 20;
 export const CONFESSION_STATUSES = ['pending', 'published', 'hidden', 'rejected'] as const;
 
 /** System-defined reaction codes. Icons are mapped on the client. */
-export const CONFESSION_REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'angry'] as const;
+export const CONFESSION_REACTIONS = ['red_flag', 'green_flag', 'yellow_flag', 'love', 'angry'] as const;
 export type ConfessionReaction = (typeof CONFESSION_REACTIONS)[number];
 
 /** Max length of an optional status-change reason note. */

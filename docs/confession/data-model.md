@@ -58,7 +58,7 @@ create time (never from the client), so the stored values are trustworthy.
 ## `confession_reactions`
 
 One reaction per staff user per confession. Emote codes are system-defined in
-`CONFESSION_REACTIONS` (`like`, `love`, `haha`, `wow`, `sad`, `angry`); icons live in the dashboard.
+`CONFESSION_REACTIONS` (`red_flag`, `green_flag`, `yellow_flag`, `love`, `angry`); icons live in the dashboard.
 
 | Column          | Type                             | Notes                                       |
 | --------------- | -------------------------------- | ------------------------------------------- |

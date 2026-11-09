@@ -78,6 +78,13 @@
       "when": 1794092610527,
       "tag": "0010_aspiring_absorbing_man",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794205661646,
+      "tag": "0011_secret_sebastian_shaw",
+      "breakpoints": true
     }
   ]
 }

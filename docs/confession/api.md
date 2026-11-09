@@ -199,7 +199,7 @@ Every moderation confession (`GET /`, `GET /:id`, `PATCH /:id/status`) carries
 
 ### PUT /:id/reaction
 
-Body `{ "reaction": "like" | "love" | "haha" | "wow" | "sad" | "angry" | null }`. Sets or changes the
+Body `{ "reaction": "red_flag" | "green_flag" | "yellow_flag" | "love" | "angry" | null }`. Sets or changes the
 caller's single reaction; `null` removes it. Returns the updated `{ counts, mine }`.
 Requires `confessions:read`. `404` if the confession does not exist, `422` for an unknown code.
 
