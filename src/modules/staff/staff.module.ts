@@ -6,6 +6,7 @@ import {
   deleteStaff,
   getStaff,
   listStaff,
+  regenerateMcpApiKey,
   setStaffRoles,
   StaffError,
   updateStaff
@@ -94,6 +95,10 @@ export const staffModule = new Elysia({ name: 'modules.staff', prefix: '/staff' 
       .get('/me', ({ session }) => getStaff(session.sub), {
         response: wrappedStaffSchema,
         detail: { summary: 'Get current active staff profile and live roles', tags: ['Staff'] }
+      })
+      .post('/me/mcp-key/regenerate', ({ session }) => regenerateMcpApiKey(session.sub), {
+        response: wrappedStaffSchema,
+        detail: { summary: 'Regenerate personal MCP API key', tags: ['Staff'] }
       })
   )
   .use(

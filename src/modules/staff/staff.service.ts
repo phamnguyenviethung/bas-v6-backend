@@ -47,13 +47,31 @@ async function roleMap(ids: string[], executor: Executor) {
   }
   return map;
 }
+export function generateStaffMcpKey(): string {
+  const entropy = crypto.randomUUID().replace(/-/g, '') + Math.random().toString(36).substring(2, 10);
+  return `cfs_pat_${entropy}`;
+}
+
 export async function getStaff(id: string, executor: Executor = db) {
-  const [person] = await executor
+  let [person] = await executor
     .select(identityColumns)
     .from(users)
     .innerJoin(staffProfiles, eq(users.id, staffProfiles.userId))
     .where(eq(users.id, id));
   if (!person) throw new StaffError(404, 'Staff member not found');
+
+  if (!person.profile.mcpApiKey) {
+    const newKey = generateStaffMcpKey();
+    await executor.update(staffProfiles).set({ mcpApiKey: newKey }).where(eq(staffProfiles.userId, id));
+    person = {
+      ...person,
+      profile: {
+        ...person.profile,
+        mcpApiKey: newKey
+      }
+    };
+  }
+
   const assigned = (await roleMap([id], executor)).get(id) ?? [];
   return {
     user: {
@@ -65,6 +83,17 @@ export async function getStaff(id: string, executor: Executor = db) {
       )
     }
   };
+}
+
+export async function regenerateMcpApiKey(userId: string, executor: Executor = db) {
+  const newKey = generateStaffMcpKey();
+  const [updated] = await executor
+    .update(staffProfiles)
+    .set({ mcpApiKey: newKey })
+    .where(eq(staffProfiles.userId, userId))
+    .returning({ userId: staffProfiles.userId });
+  if (!updated) throw new StaffError(404, 'Staff member not found');
+  return getStaff(userId, executor);
 }
 export async function listStaff(query: ListStaffQuery) {
   const { limit = 20, offset = 0 } = query;

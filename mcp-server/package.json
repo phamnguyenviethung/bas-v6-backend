@@ -1,0 +1,29 @@
+{
+  "name": "bas-dashboard-mcp",
+  "version": "1.0.0",
+  "description": "Model Context Protocol (MCP) server for BAS Dashboard - Review and approve confessions",
+  "module": "src/index.ts",
+  "main": "dist/index.js",
+  "bin": {
+    "bas-dashboard-mcp": "./src/index.ts"
+  },
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch run src/index.ts",
+    "build": "bun build src/index.ts --target node --outfile dist/index.js",
+    "typecheck": "bun check"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dotenv": "^18.0.10",
+    "zod": "^4.6.7"
+  }
+}

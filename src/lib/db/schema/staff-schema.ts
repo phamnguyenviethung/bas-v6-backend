@@ -21,6 +21,7 @@ export const staffProfiles = pgTable(
     sex: text('sex').$type<StaffSex>(),
     isActive: boolean('is_active').default(true).notNull(),
     workingStatus: text('working_status').$type<WorkingStatus>().default('active').notNull(),
+    mcpApiKey: text('mcp_api_key').unique(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at')
       .defaultNow()

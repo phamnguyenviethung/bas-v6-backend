@@ -47,6 +47,7 @@
     "docker:run": "docker run --env-file .env bas-v6-backend",
     "db:seed:confessions": "bun --env-file=.env.local scripts/seed-confessions.ts",
     "staff:create-admin": "bun --env-file=.env.local scripts/create-admin.ts",
+    "mcp": "bun run mcp-server/src/index.ts",
     "test:integration": "bun --env-file=.env.local scripts/test-staff.integration.ts",
     "test:classification:integration": "bun --env-file=.env.local scripts/test-classification.integration.ts",
     "test:classification:live": "bun --env-file=.env.local scripts/test-classification.live.ts",

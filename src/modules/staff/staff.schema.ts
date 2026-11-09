@@ -37,6 +37,7 @@ export const staffProfileSchema = t.Object({
   sex: t.Nullable(t.Union([t.Literal('male'), t.Literal('female'), t.Literal('other')])),
   isActive: t.Boolean(),
   workingStatus: t.Union([t.Literal('active'), t.Literal('inactive')]),
+  mcpApiKey: t.Optional(t.Nullable(t.String())),
   createdAt: t.Date(),
   updatedAt: t.Date()
 });
