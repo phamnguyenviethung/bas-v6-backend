@@ -35,6 +35,16 @@ test('rejects anonymous requests and accounts that have not finished onboarding'
   expect((await post({ ...staffHeaders(), 'x-test-onboarding': 'false' })).status).toBe(403);
 });
 
+test('accepts the personal key from the apiKey header instead of Authorization', async () => {
+  const post = (headers: Record<string, string>) =>
+    app.handle(new Request('http://localhost/mcp', { method: 'POST', headers, body: '{}' }));
+  expect((await post({ apiKey: 'cfs_pat_wrong' })).status).toBe(401);
+  expect((await post({ apiKey: 'cfs_pat_test' })).status).not.toBe(401);
+  const client = await connect({ apiKey: 'cfs_pat_test' });
+  expect((await client.listTools()).tools.length).toBeGreaterThan(0);
+  await client.close();
+});
+
 test('lists the moderation tools for a staff session', async () => {
   const client = await connect(staffHeaders());
   const { tools } = await client.listTools();

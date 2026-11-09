@@ -50,8 +50,8 @@ Frontend clients are generated from these response schemas with Orval in the fro
 ## MCP server
 
 The Streamable HTTP MCP endpoint runs inside this API process at `POST /mcp` (stateless, no separate service or port).
-Authenticate with a staff account: `Authorization: Bearer cfs_pat_…` (personal key from `POST /api/staff/me/mcp-key/regenerate`),
-a dashboard session cookie, or a JWT. Each tool re-checks `confessions:read` / `confessions:manage` for that account.
+Authenticate with a staff account: send the personal key (`cfs_pat_…`, from `POST /api/staff/me/mcp-key/regenerate`) in an
+`apiKey` header. A dashboard session cookie or `Authorization: Bearer` JWT also works. Each tool re-checks `confessions:read` / `confessions:manage` for that account.
 
 ## Verify
 
