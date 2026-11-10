@@ -1,5 +1,5 @@
 import { Queue, Worker, UnrecoverableError, type Job } from 'bullmq';
-import Redis from 'ioredis';
+import Redis, { type RedisOptions } from 'ioredis';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import db from '@/lib/db/orm';
 import {
@@ -18,29 +18,83 @@ import { classifyContent, classificationErrorMessage, isRetryableClassificationE
 
 export const CLASSIFICATION_QUEUE = 'confession-classification';
 export const classificationJobId = (job: ClassificationJob) => `classify-${job.confessionId}-${job.version}`;
+
+export function sanitizeRedisUrl(raw: string): string {
+  const protoMatch = raw.match(/^(rediss?:\/\/)/);
+  if (!protoMatch || !protoMatch[1]) return raw;
+  const proto = protoMatch[1];
+  const rest = raw.slice(proto.length);
+  const lastAt = rest.lastIndexOf('@');
+  if (lastAt === -1) return raw;
+  const authPart = rest.slice(0, lastAt);
+  const hostPart = rest.slice(lastAt + 1);
+
+  const colonIdx = authPart.indexOf(':');
+  let user = '';
+  let pass = '';
+  if (colonIdx === -1) {
+    pass = authPart;
+  } else {
+    user = authPart.slice(0, colonIdx);
+    pass = authPart.slice(colonIdx + 1);
+  }
+
+  let decodedUser = user;
+  try {
+    decodedUser = decodeURIComponent(user);
+  } catch {}
+  let decodedPass = pass;
+  try {
+    decodedPass = decodeURIComponent(pass);
+  } catch {}
+
+  const encodedUser = encodeURIComponent(decodedUser);
+  const encodedPass = encodeURIComponent(decodedPass);
+  const authStr = colonIdx === -1 ? encodedPass : `${encodedUser}:${encodedPass}`;
+  return `${proto}${authStr}@${hostPart}`;
+}
+
 export function startClassificationRuntime({ classify = classifyContent }: { classify?: typeof classifyContent } = {}) {
   const config = classificationConfig();
   if (!config.redisUrl) {
     logger.warn('REDIS_URL is missing; confession classification remains in the database outbox');
     return { close: async () => {} };
   }
-  const producer = new Redis(config.redisUrl, {
+  const redisUrl = sanitizeRedisUrl(config.redisUrl);
+  const isTls = redisUrl.startsWith('rediss://');
+  const baseOptions: RedisOptions = {
     lazyConnect: true,
-    maxRetriesPerRequest: 1,
-    enableOfflineQueue: false,
-    connectTimeout: 3000,
-    commandTimeout: 3000
+    connectTimeout: 10000,
+    commandTimeout: 10000,
+    family: 4,
+    ...(isTls ? { tls: { rejectUnauthorized: false } } : {})
+  };
+  const producer = new Redis(redisUrl, {
+    ...baseOptions,
+    maxRetriesPerRequest: 1
   });
-  const consumer = new Redis(config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: null, connectTimeout: 3000 });
+  const consumer = new Redis(redisUrl, {
+    ...baseOptions,
+    maxRetriesPerRequest: null
+  });
   let redisUnavailable = false;
-  const redisError = () => {
-    if (!redisUnavailable)
-      logger.warn('Classification Redis unavailable; submissions are retained in the database outbox');
+  const redisError = (err?: unknown) => {
+    const message = err instanceof Error ? err.message : typeof err === 'string' ? err : undefined;
+    if (!redisUnavailable) {
+      if (message) {
+        logger.warn('Classification Redis unavailable (%s); submissions are retained in the database outbox', message);
+      } else {
+        logger.warn('Classification Redis unavailable; submissions are retained in the database outbox');
+      }
+    }
     redisUnavailable = true;
   };
   producer.on('error', redisError);
   consumer.on('error', redisError);
   producer.on('ready', () => {
+    redisUnavailable = false;
+  });
+  consumer.on('ready', () => {
     redisUnavailable = false;
   });
   const queue = new Queue<ClassificationJob>(CLASSIFICATION_QUEUE, {
@@ -97,8 +151,8 @@ export function startClassificationRuntime({ classify = classifyContent }: { cla
         // Also rotate existing waiting/active jobs through reconciliation batches.
         await db.update(tasks).set({ dispatchedAt: new Date() }).where(whereJob(task));
       }
-    } catch {
-      redisError();
+    } catch (err) {
+      redisError(err);
     } finally {
       dispatching = false;
     }

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { classificationConfig } from '@/configs/classification.config';
+import { sanitizeRedisUrl } from '@/jobs/confession-classification';
 import {
   classifyContent,
   ClassificationResponseError,
@@ -233,4 +234,15 @@ test('a failed later chunk restarts all chunks on Jev without mixing model score
   expect(result.model).toBe('typesafe/jev-1.14');
   expect(Object.values(result.probabilities).every((value) => value === 0.9)).toBe(true);
   expect(calls).toEqual([`${config.model}-200`, `${config.model}-1`, 'typesafe/jev-1.14-200', 'typesafe/jev-1.14-1']);
+});
+
+test('sanitizeRedisUrl properly encodes passwords with special characters for Redis Cloud', () => {
+  expect(sanitizeRedisUrl('redis://localhost:6379/2')).toBe('redis://localhost:6379/2');
+  expect(sanitizeRedisUrl('redis://default:p@ss#word@redis-cloud-host:12345')).toBe(
+    'redis://default:p%40ss%23word@redis-cloud-host:12345'
+  );
+  expect(sanitizeRedisUrl('rediss://:secret#123@host:6379')).toBe('rediss://:secret%23123@host:6379');
+  expect(sanitizeRedisUrl('redis://default:already%40encoded@redis-host:6379/0')).toBe(
+    'redis://default:already%40encoded@redis-host:6379/0'
+  );
 });
