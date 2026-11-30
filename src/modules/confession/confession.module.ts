@@ -12,7 +12,8 @@ import {
   updateConfessionStatus
 } from './confession.service';
 import { extractFingerprint, RateLimitError } from './confession.tracking';
-import { confessionSchema, confessionPageSchema, uploadSignatureSchema } from './confession.schema';
+import { presentPublicConfession, presentPublicConfessionPage } from './confession-presentation';
+import { publicConfessionPageSchema, publicConfessionSchema, uploadSignatureSchema } from './confession.schema';
 import { CONFESSION_STATUSES, CONTENT_MIN, MAX_MEDIA, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
 import { permissionDenied } from '@/lib/access-guards';
 
@@ -30,7 +31,11 @@ const mediaItemSchema = t.Object({
  * their own posts, identified by their FingerprintJS visitorId.
  */
 const publicRoutes = new Elysia({ name: 'modules.confession.public' })
-  .model({ Confession: confessionSchema, ConfessionPage: confessionPageSchema, UploadSignature: uploadSignatureSchema })
+  .model({
+    Confession: publicConfessionSchema,
+    ConfessionPage: publicConfessionPageSchema,
+    UploadSignature: uploadSignatureSchema
+  })
   // Signed params for a direct client → Cloudinary upload.
   .post('/upload/signature', () => createSignature(), {
     response: { 200: 'UploadSignature' },
@@ -66,7 +71,7 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
         media: body.media ?? [],
         fingerprint
       });
-      return status(201, created);
+      return status(201, presentPublicConfession(created));
     },
     {
       body: t.Object({
@@ -82,12 +87,14 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
   // A visitor's own confessions, by FingerprintJS id (query or x-visitor-id header).
   .get(
     '/mine',
-    ({ query, request }) => {
+    async ({ query, request }) => {
       const { visitorId } = extractFingerprint(request, query.visitorId);
       if (!visitorId) {
         throw new ConfessionError(400, 'visitorId is required (query or x-visitor-id header)');
       }
-      return listConfessionsByVisitor({ visitorId, cursor: query.cursor, limit: query.limit });
+      return presentPublicConfessionPage(
+        await listConfessionsByVisitor({ visitorId, cursor: query.cursor, limit: query.limit })
+      );
     },
     {
       query: t.Object({

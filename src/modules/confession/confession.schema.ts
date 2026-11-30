@@ -87,6 +87,46 @@ export const confessionPageSchema = t.Object({
   nextCursor: t.Nullable(t.String())
 });
 
+export const publicConfessionMediaSchema = t.Object(
+  {
+    id: t.String(),
+    type: t.Union([t.Literal('image'), t.Literal('video')]),
+    url: t.String(),
+    bytes: t.Nullable(t.Number()),
+    position: t.Number()
+  },
+  { additionalProperties: false }
+);
+
+export const publicStatusActorSchema = t.Object(
+  {
+    kind: t.Union([t.Literal('staff'), t.Literal('system'), t.Literal('unknown')]),
+    nickname: t.Nullable(t.String())
+  },
+  { additionalProperties: false }
+);
+
+export const publicConfessionSchema = t.Object(
+  {
+    id: t.String(),
+    content: t.String(),
+    status: t.Enum(statusValues),
+    statusAppliedAt: t.Nullable(t.Date()),
+    statusAppliedBy: publicStatusActorSchema,
+    createdAt: t.Date(),
+    media: t.Array(publicConfessionMediaSchema)
+  },
+  { additionalProperties: false }
+);
+
+export const publicConfessionPageSchema = t.Object(
+  {
+    items: t.Array(publicConfessionSchema),
+    nextCursor: t.Nullable(t.String())
+  },
+  { additionalProperties: false }
+);
+
 export const uploadSignatureSchema = t.Object({
   signature: t.String(),
   timestamp: t.Number(),

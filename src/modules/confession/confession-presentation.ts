@@ -38,3 +38,50 @@ export function presentHistoryActor<T extends HistoryActor>(entry: T) {
   const { staff: _staff, ...history } = entry;
   return { ...history, actor: statusActor(entry) };
 }
+
+type PublicMediaSource = {
+  id: string;
+  type: 'image' | 'video';
+  url: string;
+  bytes?: number | null;
+  position: number;
+};
+
+type PublicConfessionSource = {
+  id: string;
+  content: string;
+  status: ConfessionStatus;
+  statusAppliedAt: Date | null;
+  statusAppliedBy: StatusActor;
+  createdAt: Date;
+  media?: PublicMediaSource[];
+};
+
+/** Allowlist only fields needed by the public confessions UI; strip tracking, audit and internal metadata. */
+export function presentPublicConfession(confession: PublicConfessionSource) {
+  return {
+    id: confession.id,
+    content: confession.content,
+    status: confession.status,
+    statusAppliedAt: confession.statusAppliedAt,
+    statusAppliedBy: {
+      kind: confession.statusAppliedBy.kind,
+      nickname: confession.statusAppliedBy.nickname
+    },
+    createdAt: confession.createdAt,
+    media: (confession.media ?? []).map((item) => ({
+      id: item.id,
+      type: item.type,
+      url: item.url,
+      bytes: item.bytes ?? null,
+      position: item.position
+    }))
+  };
+}
+
+export function presentPublicConfessionPage(page: { items: PublicConfessionSource[]; nextCursor: string | null }) {
+  return {
+    items: page.items.map(presentPublicConfession),
+    nextCursor: page.nextCursor
+  };
+}
