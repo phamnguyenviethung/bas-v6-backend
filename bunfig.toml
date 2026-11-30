@@ -16,6 +16,12 @@ coverageThreshold = { lines = 1, functions = 1, statements = 1 }
 # Everything else the tests pull in transitively is ignored.
 coveragePathIgnorePatterns = [
   "src/test/**",
+  "scripts/**",
+  "src/modules/staff/**",
+  "src/modules/roles/**",
+  "src/lib/staff-access.ts",
+  "src/lib/staff-auth.ts",
+  "src/lib/stateless-adapter.ts",
   "src/main.ts",
   "src/configs/**",
   "src/lib/db/**",

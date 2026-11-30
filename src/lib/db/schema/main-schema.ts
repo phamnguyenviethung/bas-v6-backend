@@ -1,6 +1,20 @@
 import { relations } from 'drizzle-orm';
-import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { users } from './auth-schema';
+import { staffProfiles } from './staff-schema';
+import { CONFESSION_REACTIONS, type ConfessionReaction } from '../../../modules/confession/confession.constants';
 
 /** Confession lifecycle. Stored as text to mirror auth-schema's `role` column. */
 export type ConfessionStatus = 'pending' | 'published' | 'hidden' | 'rejected';
@@ -80,9 +94,47 @@ export const confessionStatusHistory = pgTable(
   (table) => [index('confession_status_history_confession_idx').on(table.confessionId, table.createdAt)]
 );
 
+export const confessionReactions = pgTable(
+  'confession_reactions',
+  {
+    confessionId: text('confession_id')
+      .notNull()
+      .references(() => confessions.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    reaction: text('reaction').$type<ConfessionReaction>().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull()
+  },
+  (table) => [
+    primaryKey({ columns: [table.confessionId, table.userId] }),
+    index('confession_reactions_confession_reaction_idx').on(table.confessionId, table.reaction),
+    check(
+      'confession_reactions_reaction_valid',
+      sql`${table.reaction} in (${sql.join(
+        CONFESSION_REACTIONS.map((code) => sql.raw(`'${code}'`)),
+        sql`, `
+      )})`
+    )
+  ]
+);
+
 export const confessionsRelations = relations(confessions, ({ many }) => ({
   media: many(confessionMedia),
-  statusHistory: many(confessionStatusHistory)
+  statusHistory: many(confessionStatusHistory),
+  categoryLinks: many(confessionCategoryLinks),
+  reactions: many(confessionReactions)
+}));
+
+export const confessionReactionsRelations = relations(confessionReactions, ({ one }) => ({
+  confession: one(confessions, {
+    fields: [confessionReactions.confessionId],
+    references: [confessions.id]
+  })
 }));
 
 export const confessionMediaRelations = relations(confessionMedia, ({ one }) => ({
@@ -93,8 +145,92 @@ export const confessionMediaRelations = relations(confessionMedia, ({ one }) => 
 }));
 
 export const confessionStatusHistoryRelations = relations(confessionStatusHistory, ({ one }) => ({
+  staff: one(staffProfiles, {
+    fields: [confessionStatusHistory.changedBy],
+    references: [staffProfiles.userId]
+  }),
   confession: one(confessions, {
     fields: [confessionStatusHistory.confessionId],
     references: [confessions.id]
   })
+}));
+
+export const confessionCategories = pgTable(
+  'confession_categories',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description'),
+    isActive: boolean('is_active').default(true).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull()
+  },
+  (table) => [uniqueIndex('confession_categories_name_unique').on(sql`lower(btrim(${table.name}))`)]
+);
+
+/** One saved AI summary/highlight per confession; regenerating overwrites it. */
+export const confessionAiHighlights = pgTable('confession_ai_highlights', {
+  confessionId: text('confession_id')
+    .primaryKey()
+    .references(() => confessions.id, { onDelete: 'cascade' }),
+  summary: text('summary').notNull(),
+  highlights: jsonb('highlights').$type<{ text: string; kind: 'sensitive' | 'key'; reason: string }[]>().notNull(),
+  model: text('model').notNull(),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull()
+});
+
+export const confessionCategoryLinks = pgTable(
+  'confession_category_links',
+  {
+    confessionId: text('confession_id')
+      .notNull()
+      .references(() => confessions.id, { onDelete: 'cascade' }),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => confessionCategories.id, { onDelete: 'restrict' })
+  },
+  (table) => [
+    primaryKey({ columns: [table.confessionId, table.categoryId] }),
+    index('confession_category_links_category_idx').on(table.categoryId)
+  ]
+);
+
+export type ClassificationStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'skipped' | 'manual';
+export const confessionClassificationTasks = pgTable(
+  'confession_classification_tasks',
+  {
+    confessionId: text('confession_id')
+      .primaryKey()
+      .references(() => confessions.id, { onDelete: 'cascade' }),
+    version: integer('version').default(1).notNull(),
+    status: text('status').$type<ClassificationStatus>().default('pending').notNull(),
+    attempts: integer('attempts').default(0).notNull(),
+    model: text('model'),
+    probabilities: jsonb('probabilities').$type<Record<string, number>>(),
+    error: text('error'),
+    dispatchedAt: timestamp('dispatched_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    completedAt: timestamp('completed_at')
+  },
+  (table) => [index('confession_classification_tasks_status_idx').on(table.status, table.updatedAt)]
+);
+
+export const confessionCategoryLinksRelations = relations(confessionCategoryLinks, ({ one }) => ({
+  confession: one(confessions, { fields: [confessionCategoryLinks.confessionId], references: [confessions.id] }),
+  category: one(confessionCategories, {
+    fields: [confessionCategoryLinks.categoryId],
+    references: [confessionCategories.id]
+  })
+}));
+export const confessionCategoriesRelations = relations(confessionCategories, ({ many }) => ({
+  confessionLinks: many(confessionCategoryLinks)
 }));

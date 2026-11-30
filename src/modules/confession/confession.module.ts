@@ -1,5 +1,5 @@
 import { Elysia, status, t } from 'elysia';
-import { authenticated } from '@/lib/auth-guard';
+import { permitted } from '@/lib/auth-guard';
 import {
   ConfessionError,
   createConfession,
@@ -14,6 +14,7 @@ import {
 import { extractFingerprint, RateLimitError } from './confession.tracking';
 import { confessionSchema, confessionPageSchema, uploadSignatureSchema } from './confession.schema';
 import { CONFESSION_STATUSES, CONTENT_MIN, MAX_MEDIA, MAX_PAGE_SIZE, STATUS_REASON_MAX } from './confession.constants';
+import { permissionDenied } from '@/lib/access-guards';
 
 /** Validation union over every confession status, from the shared list. */
 const statusSchema = t.Union(CONFESSION_STATUSES.map((s) => t.Literal(s)));
@@ -104,7 +105,7 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
  * Browsing the global feed and opening a confession by id are login-only.
  */
 const privateRoutes = new Elysia({ name: 'modules.confession.private', detail: { security: [{ bearerAuth: [] }] } })
-  .use(authenticated())
+  .use(permitted('confessions:read'))
 
   // Cursor-paginated feed of published confessions.
   .get('/', ({ query }) => listConfessions({ cursor: query.cursor, limit: query.limit }), {
@@ -137,6 +138,9 @@ const privateRoutes = new Elysia({ name: 'modules.confession.private', detail: {
         status: statusSchema,
         reason: t.Optional(t.String({ maxLength: STATUS_REASON_MAX }))
       }),
+      beforeHandle: ({ session }) => {
+        return permissionDenied(session, 'confessions:manage');
+      },
       detail: { summary: 'Change a confession status', tags: ['Confession'] }
     }
   )

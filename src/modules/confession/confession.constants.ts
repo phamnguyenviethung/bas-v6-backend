@@ -18,9 +18,14 @@ export const CONTENT_MIN = 100;
 /** Feed pagination. */
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 50;
+export const MAX_BULK_APPROVAL_SIZE = 20;
 
 /** All valid confession statuses. Single source of truth for validation. */
 export const CONFESSION_STATUSES = ['pending', 'published', 'hidden', 'rejected'] as const;
+
+/** System-defined reaction codes. Icons are mapped on the client. */
+export const CONFESSION_REACTIONS = ['red_flag', 'green_flag', 'yellow_flag', 'love', 'angry'] as const;
+export type ConfessionReaction = (typeof CONFESSION_REACTIONS)[number];
 
 /** Max length of an optional status-change reason note. */
 export const STATUS_REASON_MAX = 500;

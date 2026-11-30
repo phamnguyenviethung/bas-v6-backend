@@ -1,56 +1,27 @@
-import { betterAuth } from 'better-auth';
-import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import db from '@/lib/db/orm';
-import { adminAc, userAc } from 'better-auth/plugins/admin/access';
-import { admin, bearer, jwt, openAPI, username } from 'better-auth/plugins';
 import type { Context } from 'elysia';
 import * as schema from '@/lib/db/schema/auth-schema';
+import { trustedOrigins } from '@/configs/origins.config';
+import { createStaffAuth } from './staff-auth';
+import { loadStaffAccess } from './staff-access';
+export { Role } from './staff-access';
 
-export enum Role {
-  STAFF = 'staff',
-  ADMIN = 'admin'
-}
-
-export const auth = betterAuth({
+export const auth = createStaffAuth({
   database: drizzleAdapter(db, {
     provider: 'pg',
     usePlural: true,
     schema
   }),
-  emailAndPassword: {
-    enabled: true
-  },
-  session: {
-    cookieCache: {
-      enabled: false,
-      strategy: 'jwt'
-    }
-  },
-  trustedOrigins: ['http://localhost:5173'],
-  advanced: {
-    disableOriginCheck: true,
-    disableCSRFCheck: true
-  },
-  socialProviders: {
-    google: {
-      clientId: process.env.GOOGLE_CLIENT_ID as string,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET as string
-    }
-  },
-  plugins: [
-    jwt(),
-    bearer(),
-    username(),
-    openAPI(),
-    admin({
-      defaultRole: Role.STAFF,
-      adminRoles: [Role.ADMIN],
-      roles: {
-        [Role.STAFF]: userAc,
-        [Role.ADMIN]: adminAc
-      }
-    })
-  ]
+  trustedOrigins,
+  isActiveStaff: async (id) => Boolean(await loadStaffAccess(id)),
+  google:
+    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? {
+          clientId: process.env.GOOGLE_CLIENT_ID as string,
+          clientSecret: process.env.GOOGLE_CLIENT_SECRET as string
+        }
+      : undefined
 });
 
 export const betterAuthView = (context: Context) => {

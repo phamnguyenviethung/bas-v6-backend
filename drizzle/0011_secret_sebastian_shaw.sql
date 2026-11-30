@@ -1,0 +1,2 @@
+ALTER TABLE "confession_reactions" DROP CONSTRAINT "confession_reactions_reaction_valid";--> statement-breakpoint
+ALTER TABLE "confession_reactions" ADD CONSTRAINT "confession_reactions_reaction_valid" CHECK ("confession_reactions"."reaction" in ('red_flag', 'green_flag', 'yellow_flag', 'love', 'angry'));

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, lt, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import db from '@/lib/db/orm';
 import {
   confessionMedia,
   confessions,
   confessionStatusHistory,
+  confessionClassificationTasks,
   type ConfessionMediaType,
   type ConfessionStatus
 } from '@/lib/db/schema/main-schema';
@@ -27,6 +28,19 @@ import {
   MAX_VIDEO_DURATION
 } from './confession.constants';
 import { assertWithinRateLimit, type Fingerprint } from './confession.tracking';
+import { presentConfessionStatus, presentHistoryActor } from './confession-presentation';
+import { notifyClassification } from '../confession-categories/classification.service';
+
+// One relational query includes the latest transition and the actor's current nickname.
+const withStatusAndMedia = {
+  categoryLinks: { with: { category: true as const } },
+  media: { orderBy: [asc(confessionMedia.position)] },
+  statusHistory: {
+    limit: 1,
+    orderBy: [desc(confessionStatusHistory.createdAt), desc(confessionStatusHistory.id)],
+    with: { staff: { columns: { nickname: true as const } } }
+  }
+};
 
 /** Service-level error carrying an HTTP status for the route layer to map. */
 export class ConfessionError extends Error {
@@ -138,7 +152,7 @@ export const createConfession = async (input: CreateConfessionInput) => {
         .values({
           id: confessionId,
           content,
-          status: 'published',
+          status: 'pending',
           mediaCount: verified.length,
           visitorId: input.fingerprint.visitorId,
           ipHash: input.fingerprint.ipHash,
@@ -175,12 +189,22 @@ export const createConfession = async (input: CreateConfessionInput) => {
         fromStatus: null,
         toStatus: confession!.status,
         changedBy: null,
-        reason: null
+        reason: null,
+        createdAt: confession!.createdAt
       });
 
-      return { ...confession!, media };
+      await tx.insert(confessionClassificationTasks).values({ confessionId });
+
+      return {
+        ...confession!,
+        categories: [],
+        media,
+        statusAppliedAt: confession!.createdAt,
+        statusAppliedBy: { kind: 'system' as const, nickname: null }
+      };
     });
 
+    notifyClassification({ confessionId, version: 1 });
     return created;
   } catch (err) {
     // Persist failed — orphaned uploads must not linger on Cloudinary.
@@ -191,12 +215,12 @@ export const createConfession = async (input: CreateConfessionInput) => {
 };
 
 interface Cursor {
-  createdAt: Date;
+  createdAt: string;
   id: string;
 }
 
 /** Encode a keyset cursor as base64 `<iso>|<id>`. */
-const encodeCursor = (c: Cursor): string => Buffer.from(`${c.createdAt.toISOString()}|${c.id}`).toString('base64url');
+const encodeCursor = (c: Cursor): string => Buffer.from(`${c.createdAt}|${c.id}`).toString('base64url');
 
 const decodeCursor = (raw: string): Cursor => {
   const decoded = Buffer.from(raw, 'base64url').toString('utf8');
@@ -204,10 +228,15 @@ const decodeCursor = (raw: string): Cursor => {
   const iso = decoded.slice(0, sep);
   const id = decoded.slice(sep + 1);
   const createdAt = new Date(iso);
-  if (sep === -1 || Number.isNaN(createdAt.getTime()) || !id) {
+  if (
+    !id ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/.test(iso) ||
+    Number.isNaN(createdAt.getTime()) ||
+    createdAt.toISOString().slice(0, 23) !== iso.slice(0, 23)
+  ) {
     throw new ConfessionError(400, 'Invalid cursor');
   }
-  return { createdAt, id };
+  return { createdAt: iso, id };
 };
 
 export interface ListConfessionsInput {
@@ -215,6 +244,8 @@ export interface ListConfessionsInput {
   limit?: number;
   /** When set, only return this visitor's own confessions (any status). */
   visitorId?: string;
+  /** Server-only moderation scope; never accepted by the public routes. */
+  moderation?: { status?: ConfessionStatus; search?: string };
 }
 
 export const listConfessions = async (input: ListConfessionsInput) => {
@@ -222,16 +253,21 @@ export const listConfessions = async (input: ListConfessionsInput) => {
   const cursor = input.cursor ? decodeCursor(input.cursor) : null;
 
   // A visitor sees all their own posts; the public feed shows published only.
-  const baseFilter = input.visitorId ? eq(confessions.visitorId, input.visitorId) : eq(confessions.status, 'published');
+  const search = input.moderation?.search?.trim().replace(/[\\%_]/g, '\\$&');
+  const baseFilter = input.moderation
+    ? and(
+        input.moderation.status ? eq(confessions.status, input.moderation.status) : undefined,
+        search ? or(ilike(confessions.content, `%${search}%`), ilike(confessions.id, `%${search}%`)) : undefined
+      )
+    : input.visitorId
+      ? eq(confessions.visitorId, input.visitorId)
+      : eq(confessions.status, 'published');
 
   // Keyset: rows strictly "older" than the cursor in (createdAt, id) order.
   const where = cursor
     ? and(
         baseFilter,
-        or(
-          lt(confessions.createdAt, cursor.createdAt),
-          and(eq(confessions.createdAt, cursor.createdAt), lt(confessions.id, cursor.id))
-        )
+        sql`(${confessions.createdAt}, ${confessions.id}) < (${cursor.createdAt}::timestamp, ${cursor.id})`
       )
     : baseFilter;
 
@@ -240,17 +276,20 @@ export const listConfessions = async (input: ListConfessionsInput) => {
     where,
     orderBy: [desc(confessions.createdAt), desc(confessions.id)],
     limit: limit + 1, // fetch one extra to know if there's a next page
-    with: {
-      media: {
-        orderBy: (m, { asc }) => [asc(m.position)]
-      }
-    }
+    extras: {
+      // A JS Date drops PostgreSQL's microseconds, which can skip rows at a page boundary.
+      cursorCreatedAt: sql<string>`to_char(${confessions.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+        'cursor_created_at'
+      )
+    },
+    with: withStatusAndMedia
   });
 
   const hasMore = rows.length > limit;
-  const items = hasMore ? rows.slice(0, limit) : rows;
-  const last = items[items.length - 1];
-  const nextCursor = hasMore && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+  const nextCursor = hasMore && last ? encodeCursor({ createdAt: last.cursorCreatedAt, id: last.id }) : null;
+  const items = page.map(({ cursorCreatedAt: _cursorCreatedAt, ...item }) => presentConfessionStatus(item));
 
   return { items, nextCursor };
 };
@@ -262,18 +301,14 @@ export const listConfessionsByVisitor = (input: { visitorId: string; cursor?: st
 export const getConfessionById = async (id: string) => {
   const confession = await db.query.confessions.findFirst({
     where: and(eq(confessions.id, id), eq(confessions.status, 'published')),
-    with: {
-      media: {
-        orderBy: (m, { asc }) => [asc(m.position)]
-      }
-    }
+    with: withStatusAndMedia
   });
 
   if (!confession) {
     throw new ConfessionError(404, 'Confession not found');
   }
 
-  return confession;
+  return presentConfessionStatus(confession);
 };
 
 export interface UpdateStatusInput {
@@ -303,7 +338,12 @@ export const updateConfessionStatus = async (input: UpdateStatusInput) => {
   }
 
   await db.transaction(async (tx) => {
-    await tx.update(confessions).set({ status: input.status }).where(eq(confessions.id, input.id));
+    const [updated] = await tx
+      .update(confessions)
+      .set({ status: input.status })
+      .where(and(eq(confessions.id, input.id), eq(confessions.status, current.status)))
+      .returning({ id: confessions.id });
+    if (!updated) throw new ConfessionError(409, 'Confession status has changed');
 
     await tx.insert(confessionStatusHistory).values({
       id: randomUUID(),
@@ -318,20 +358,61 @@ export const updateConfessionStatus = async (input: UpdateStatusInput) => {
   return getConfessionWithMedia(input.id);
 };
 
+/** Publish the entire selection, or roll back if any post has already left the queue. */
+export const approveConfessions = (ids: string[], changedBy: string) =>
+  db.transaction(async (tx) => {
+    const approved = await tx
+      .update(confessions)
+      .set({ status: 'published' })
+      .where(and(inArray(confessions.id, ids), eq(confessions.status, 'pending')))
+      .returning({ id: confessions.id });
+
+    if (approved.length !== ids.length) throw new ConfessionError(409, 'Some confessions are no longer pending');
+
+    await tx.insert(confessionStatusHistory).values(
+      approved.map<typeof confessionStatusHistory.$inferInsert>(({ id }) => ({
+        id: randomUUID(),
+        confessionId: id,
+        fromStatus: 'pending',
+        toStatus: 'published',
+        changedBy
+      }))
+    );
+    return { approvedIds: approved.map(({ id }) => id) };
+  });
+
 /** Fetch a confession (any status) with its ordered media. 404 if missing. */
 const getConfessionWithMedia = async (id: string) => {
   const confession = await db.query.confessions.findFirst({
     where: eq(confessions.id, id),
-    with: {
-      media: {
-        orderBy: (m, { asc }) => [asc(m.position)]
-      }
-    }
+    with: withStatusAndMedia
   });
   if (!confession) {
     throw new ConfessionError(404, 'Confession not found');
   }
-  return confession;
+  return presentConfessionStatus(confession);
+};
+
+export const getModerationConfession = getConfessionWithMedia;
+
+export const getModerationSummary = async () => {
+  const [row] = await db
+    .select({
+      total: count(),
+      pending: sql<number>`count(*) filter (where ${confessions.status} = 'pending')::int`,
+      published: sql<number>`count(*) filter (where ${confessions.status} = 'published')::int`,
+      hidden: sql<number>`count(*) filter (where ${confessions.status} = 'hidden')::int`,
+      rejected: sql<number>`count(*) filter (where ${confessions.status} = 'rejected')::int`
+    })
+    .from(confessions)
+    .where(sql`true`);
+  return {
+    total: Number(row?.total ?? 0),
+    pending: Number(row?.pending ?? 0),
+    published: Number(row?.published ?? 0),
+    hidden: Number(row?.hidden ?? 0),
+    rejected: Number(row?.rejected ?? 0)
+  };
 };
 
 /** Status-change history for a confession, newest first. 404 if it's missing. */
@@ -343,8 +424,10 @@ export const getConfessionStatusHistory = async (id: string) => {
     throw new ConfessionError(404, 'Confession not found');
   }
 
-  return db.query.confessionStatusHistory.findMany({
+  const history = await db.query.confessionStatusHistory.findMany({
     where: eq(confessionStatusHistory.confessionId, id),
-    orderBy: [desc(confessionStatusHistory.createdAt)]
+    orderBy: [desc(confessionStatusHistory.createdAt), desc(confessionStatusHistory.id)],
+    with: { staff: { columns: { nickname: true } } }
   });
+  return history.map(presentHistoryActor);
 };

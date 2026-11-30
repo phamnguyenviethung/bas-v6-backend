@@ -28,6 +28,8 @@ export interface DbState {
   findFirst: any | undefined;
   /** Rows returned by the select().from().where() count query. */
   selectRows: any[];
+  analytics: any;
+  insights: any;
   /** When set, db.transaction throws this instead of running the callback. */
   transactionError: unknown | null;
   /** When set, db.query.confessions.findMany throws this (a plain error path). */
@@ -39,6 +41,8 @@ export interface DbState {
   insertedHistory: any[];
   /** Captures the values passed to tx.update(table).set(...). */
   updatedConfession: any | null;
+  updateWhere: unknown;
+  updateRows: { id: string }[] | null;
   /** Rows returned by db.query.confessionStatusHistory.findMany. */
   historyRows: any[];
 }
@@ -47,12 +51,16 @@ export const dbState: DbState = {
   findMany: [],
   findFirst: undefined,
   selectRows: [{ count: 0 }],
+  analytics: undefined,
+  insights: undefined,
   transactionError: null,
   findManyError: null,
   insertedConfession: null,
   insertedMedia: null,
   insertedHistory: [],
   updatedConfession: null,
+  updateWhere: null,
+  updateRows: null,
   historyRows: []
 };
 
@@ -61,12 +69,16 @@ export const resetDbState = () => {
   dbState.findMany = [];
   dbState.findFirst = undefined;
   dbState.selectRows = [{ count: 0 }];
+  dbState.analytics = undefined;
+  dbState.insights = undefined;
   dbState.transactionError = null;
   dbState.findManyError = null;
   dbState.insertedConfession = null;
   dbState.insertedMedia = null;
   dbState.insertedHistory = [];
   dbState.updatedConfession = null;
+  dbState.updateWhere = null;
+  dbState.updateRows = null;
   dbState.historyRows = [];
 };
 
@@ -76,6 +88,10 @@ export const resetDbState = () => {
 // the confession. `update(...).set(...).where().returning()` captures the patch.
 const recordInsert = (vals: any) => {
   if (Array.isArray(vals)) {
+    if (vals[0] && 'toStatus' in vals[0]) {
+      dbState.insertedHistory.push(...vals);
+      return vals;
+    }
     dbState.insertedMedia = vals;
     return vals.map((value) => ({ createdAt: new Date(), ...value }));
   }
@@ -87,25 +103,32 @@ const recordInsert = (vals: any) => {
   return [{ createdAt: new Date(), updatedAt: new Date(), ...vals }];
 };
 
-const makeTx = () => ({
-  insert: (_table: unknown) => ({
-    values: (vals: any) => ({
-      returning: async () => recordInsert(vals),
-      // createConfession's history insert has no `.returning()`; support a bare await.
-      then: (resolve: (v: any) => void) => resolve(recordInsert(vals))
+let featureDb: any;
+/** Optional feature-specific driver; existing confession fixtures keep their original behavior. */
+export function setFeatureDb(driver?: any) {
+  featureDb = driver;
+}
+const makeTx = () =>
+  featureDb ?? {
+    insert: (_table: unknown) => ({
+      values: (vals: any) => ({
+        returning: async () => recordInsert(vals),
+        // createConfession's history insert has no `.returning()`; support a bare await.
+        then: (resolve: (v: any) => void) => resolve(recordInsert(vals))
+      })
+    }),
+    update: (_table: unknown) => ({
+      set: (vals: any) => {
+        dbState.updatedConfession = vals;
+        return {
+          where: (cond: unknown) => {
+            dbState.updateWhere = cond;
+            return { returning: async () => dbState.updateRows ?? [{ ...vals }] };
+          }
+        };
+      }
     })
-  }),
-  update: (_table: unknown) => ({
-    set: (vals: any) => {
-      dbState.updatedConfession = vals;
-      return {
-        where: (_cond: unknown) => ({
-          returning: async () => [{ ...vals }]
-        })
-      };
-    }
-  })
-});
+  };
 
 // Drizzle helpers passed to the relational `orderBy` callback. We invoke the
 // callback so the (m, { asc }) => [...] lambdas in the source are executed and
@@ -114,29 +137,34 @@ const orderByHelpers = { asc: (col: unknown) => col, desc: (col: unknown) => col
 const mediaColumns = { position: 'position' };
 
 const runRelational = (args: any, rows: any) => {
-  args?.with?.media?.orderBy?.(mediaColumns, orderByHelpers);
+  if (typeof args?.with?.media?.orderBy === 'function') args.with.media.orderBy(mediaColumns, orderByHelpers);
   args?.orderBy; // top-level orderBy is a value array in source, nothing to call
   return rows;
 };
 
 const fakeDb = {
+  insert: (table: unknown) => featureDb.insert(table),
+  update: (table: unknown) => featureDb.update(table),
+  delete: (table: unknown) => featureDb.delete(table),
+  execute: async () => ({ rows: [{ analytics: dbState.analytics, insights: dbState.insights }] }),
   query: {
     confessions: {
-      findMany: async (args: unknown) => {
+      findMany: mock(async (args: unknown) => {
         if (dbState.findManyError) throw dbState.findManyError;
         return runRelational(args, dbState.findMany);
-      },
+      }),
       findFirst: async (args: unknown) => runRelational(args, dbState.findFirst)
     },
     confessionStatusHistory: {
       findMany: async (args: unknown) => runRelational(args, dbState.historyRows)
     }
   },
-  select: (_cols: unknown) => ({
-    from: (_table: unknown) => ({
-      where: async (_cond: unknown) => dbState.selectRows
-    })
-  }),
+  select: (_cols: unknown) =>
+    featureDb?.select(_cols) ?? {
+      from: (_table: unknown) => ({
+        where: async (_cond: unknown) => dbState.selectRows
+      })
+    },
   transaction: async (cb: (tx: ReturnType<typeof makeTx>) => Promise<any>) => {
     if (dbState.transactionError) throw dbState.transactionError;
     return cb(makeTx());
@@ -240,30 +268,30 @@ mock.module('@/configs/logger.config', () => ({ default: loggerMock }));
 // =========================================================================
 // Deterministic auth guard: 401 unless `x-test-auth: ok` is present.
 // =========================================================================
-// A guard factory shared by `authenticated` and `authorized`: 401 unless the
-// `x-test-auth: ok` marker is present. The role argument is accepted but not
-// enforced here — Better Auth's admin plugin does the real role check, and the
-// staff service is mocked, so the marker alone is enough to exercise routes.
-const testGuard = (name: string) =>
-  new Elysia({ name }).guard({
-    beforeHandle: ({ request }: { request: Request }) => {
-      if (request.headers.get('x-test-auth') !== 'ok') {
-        return status(401, { message: 'Unauthorized' });
-      }
-    }
-  });
-
-// `authenticated` also resolves a fake session, mirroring the real guard
-// (auth-guard.ts), so routes reading `session.sub` work under test.
-const authenticatedGuard = () =>
-  testGuard('test.auth.guard.authenticated')
-    .resolve(() => ({ session: { sub: 'test-user' } }))
-    .as('scoped');
-
-mock.module('@/lib/auth-guard', () => ({
-  authenticated: authenticatedGuard,
-  authorized: (..._roles: unknown[]) => testGuard('test.auth.guard.authorized').as('scoped')
-}));
+import { createAccessGuards } from '@/lib/access-guards';
+import { effectivePermissions } from '@/lib/access-control';
+const getTestSession = async (request: Request) => {
+  if (request.headers.get('x-test-auth') !== 'ok' && request.headers.get('authorization') !== 'Bearer cfs_pat_test')
+    return null;
+  const roles = (request.headers.get('x-test-role') ?? 'admin').split(',').map((role) => role.trim());
+  const isSuperAdmin =
+    request.headers.get('x-test-super-admin') === 'true' ||
+    (roles.includes('admin') && request.headers.get('x-test-super-admin') !== 'false');
+  const grants = request.headers.has('x-test-permissions')
+    ? request.headers.get('x-test-permissions')!.split(',')
+    : roles.includes('staff')
+      ? ['confessions:manage']
+      : [];
+  return {
+    sub: 'test-user',
+    onboardingCompleted: request.headers.get('x-test-onboarding') !== 'false',
+    roles,
+    isSuperAdmin,
+    permissions: effectivePermissions(grants, isSuperAdmin)
+  };
+};
+const testGuards = { ...createAccessGuards(getTestSession), getRequestSession: getTestSession };
+mock.module('@/lib/auth-guard', () => testGuards);
 
 // =========================================================================
 // Better Auth mock. The staff module imports `auth` from @/lib/auth, which
