@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import {
   presentConfessionStatus,
   presentHistoryActor,
+  presentPublicConfession,
   statusActor
 } from '@/modules/confession/confession-presentation';
 import { getConfessionStatusHistory, listConfessionsByVisitor } from '@/modules/confession/confession.service';
@@ -48,4 +49,45 @@ test('mine and moderation history return enriched metadata with no additional st
   dbState.historyRows = [entry];
   expect((await getConfessionStatusHistory('mine'))[0]?.actor.nickname).toBe('Mây');
   resetDbState();
+});
+test('presentPublicConfession keeps only public display fields and staff nickname', () => {
+  const full = {
+    id: 'pub-1',
+    content: 'Hello',
+    status: 'published' as const,
+    statusAppliedAt: createdAt,
+    statusAppliedBy: { kind: 'staff' as const, nickname: 'Mây' },
+    mediaCount: 1,
+    visitorId: 'visitor-secret',
+    ipHash: 'ip-secret',
+    userAgent: 'UA-secret',
+    createdAt,
+    updatedAt: createdAt,
+    categories: [{ id: 'c1', name: 'Internal', isActive: true }],
+    media: [
+      {
+        id: 'm1',
+        confessionId: 'pub-1',
+        type: 'image' as const,
+        publicId: 'cld/secret',
+        url: 'https://cdn/a.jpg',
+        format: 'jpg',
+        width: 100,
+        height: 100,
+        bytes: 512,
+        duration: null,
+        position: 0,
+        createdAt
+      }
+    ]
+  };
+  expect(presentPublicConfession(full)).toEqual({
+    id: 'pub-1',
+    content: 'Hello',
+    status: 'published',
+    statusAppliedAt: createdAt,
+    statusAppliedBy: { kind: 'staff', nickname: 'Mây' },
+    createdAt,
+    media: [{ id: 'm1', type: 'image', url: 'https://cdn/a.jpg', bytes: 512, position: 0 }]
+  });
 });

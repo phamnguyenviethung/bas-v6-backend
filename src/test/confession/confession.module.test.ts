@@ -133,11 +133,18 @@ describe('POST / (create)', () => {
     expect(res.status).toBe(201);
     expect((await json(res)).content).toBe(content.trim());
   });
-  test('201 on a valid text-only body (media omitted)', async () => {
-    const res = await postJson('/', { content: VALID_CONTENT });
+  test('201 on a valid text-only body (media omitted) and strips internal tracking fields', async () => {
+    const res = await postJson('/', { content: VALID_CONTENT, visitorId: 'secret-visitor' });
     expect(res.status).toBe(201);
     const body = await json(res);
-    expect(body.mediaCount).toBe(0);
+    expect(body.media).toEqual([]);
+    expect(body.statusAppliedBy).toEqual({ kind: 'system', nickname: null });
+    expect(body).not.toHaveProperty('visitorId');
+    expect(body).not.toHaveProperty('ipHash');
+    expect(body).not.toHaveProperty('userAgent');
+    expect(body).not.toHaveProperty('mediaCount');
+    expect(body).not.toHaveProperty('updatedAt');
+    expect(body).not.toHaveProperty('categories');
   });
 
   test('422 (VALIDATION) when content is too short', async () => {
@@ -164,24 +171,64 @@ describe('POST / (create)', () => {
 });
 
 describe('GET /mine (public, by fingerprint)', () => {
-  test('200 with a visitorId query param', async () => {
+  test('200 with a visitorId query param, exposing only public display fields and staff nickname', async () => {
     dbState.findMany = [
       {
         id: '1',
         content: VALID_CONTENT,
-        status: 'pending',
-        mediaCount: 0,
+        status: 'published',
+        mediaCount: 1,
         visitorId: 'v1',
-        ipHash: null,
-        userAgent: null,
+        ipHash: 'secret-ip-hash',
+        userAgent: 'Mozilla/5.0 SecretUA',
         createdAt: new Date(),
         updatedAt: new Date(),
-        media: []
+        media: [
+          {
+            id: 'm1',
+            confessionId: '1',
+            type: 'image',
+            publicId: 'confessions/secret-public-id',
+            url: 'https://cdn/1.jpg',
+            format: 'jpg',
+            width: 800,
+            height: 600,
+            bytes: 1024,
+            duration: null,
+            position: 0,
+            createdAt: new Date()
+          }
+        ],
+        categoryLinks: [{ category: { id: 'cat-1', name: 'Internal', isActive: true } }],
+        statusHistory: [
+          {
+            fromStatus: 'pending',
+            toStatus: 'published',
+            changedBy: 'staff-uuid-secret',
+            createdAt: new Date(),
+            staff: { nickname: 'Mây' }
+          }
+        ]
       }
     ];
     const res = await call('/mine?visitorId=v1');
     expect(res.status).toBe(200);
-    expect((await json(res)).items).toHaveLength(1);
+    const payload = await json(res);
+    expect(payload.items).toHaveLength(1);
+    const item = payload.items[0];
+    expect(item.statusAppliedBy).toEqual({ kind: 'staff', nickname: 'Mây' });
+    expect(item).not.toHaveProperty('visitorId');
+    expect(item).not.toHaveProperty('ipHash');
+    expect(item).not.toHaveProperty('userAgent');
+    expect(item).not.toHaveProperty('mediaCount');
+    expect(item).not.toHaveProperty('updatedAt');
+    expect(item).not.toHaveProperty('categories');
+    expect(item.media).toEqual([{ id: 'm1', type: 'image', url: 'https://cdn/1.jpg', bytes: 1024, position: 0 }]);
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain('secret-ip-hash');
+    expect(serialized).not.toContain('SecretUA');
+    expect(serialized).not.toContain('staff-uuid-secret');
+    expect(serialized).not.toContain('secret-public-id');
   });
 
   test('200 with the x-visitor-id header', async () => {
