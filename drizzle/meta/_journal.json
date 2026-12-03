@@ -92,6 +92,13 @@
       "when": 1794209536677,
       "tag": "0012_absent_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796254135165,
+      "tag": "0013_cool_the_fallen",
+      "breakpoints": true
     }
   ]
 }

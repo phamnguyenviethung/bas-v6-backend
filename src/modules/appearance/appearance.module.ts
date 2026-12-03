@@ -22,16 +22,24 @@ export const appearanceModule = new Elysia({ name: 'modules.appearance' })
     '/site-appearance',
     async ({ set }) => {
       set.headers['Cache-Control'] = 'no-store';
-      return publicAppearance(await readAppearance());
+      return publicAppearance(await readAppearance('confessions'));
     },
     { response: publicSchema, detail: { tags: ['Appearance'], summary: 'Read public Confessions appearance' } }
+  )
+  .get(
+    '/dashboard-appearance',
+    async ({ set }) => {
+      set.headers['Cache-Control'] = 'no-store';
+      return publicAppearance(await readAppearance('dashboard'));
+    },
+    { response: publicSchema, detail: { tags: ['Appearance'], summary: 'Read public Dashboard appearance' } }
   )
   .use(superAdmin())
   .get(
     '/admin/site-appearance',
     async ({ set }) => {
       set.headers['Cache-Control'] = 'private, no-store';
-      return adminAppearance(await readAppearance());
+      return adminAppearance(await readAppearance('confessions'));
     },
     { response: adminSchema, detail: { tags: ['AdminAppearance'], summary: 'Read site appearance settings' } }
   )
@@ -40,11 +48,32 @@ export const appearanceModule = new Elysia({ name: 'modules.appearance' })
     async ({ body, session, set }) => {
       set.headers['Cache-Control'] = 'private, no-store';
       if (!validAppearance(body)) return status(422, { message: 'Effects require Xmas decorations' });
-      return adminAppearance(await saveAppearance(body, session.sub));
+      return adminAppearance(await saveAppearance(body, session.sub, 'confessions'));
     },
     {
       body: publicSchema,
       response: { 200: adminSchema, 422: t.Object({ message: t.String() }) },
       detail: { tags: ['AdminAppearance'], summary: 'Apply site appearance settings' }
+    }
+  )
+  .get(
+    '/admin/dashboard-appearance',
+    async ({ set }) => {
+      set.headers['Cache-Control'] = 'private, no-store';
+      return adminAppearance(await readAppearance('dashboard'));
+    },
+    { response: adminSchema, detail: { tags: ['AdminAppearance'], summary: 'Read dashboard appearance settings' } }
+  )
+  .put(
+    '/admin/dashboard-appearance',
+    async ({ body, session, set }) => {
+      set.headers['Cache-Control'] = 'private, no-store';
+      if (!validAppearance(body)) return status(422, { message: 'Effects require Xmas decorations' });
+      return adminAppearance(await saveAppearance(body, session.sub, 'dashboard'));
+    },
+    {
+      body: publicSchema,
+      response: { 200: adminSchema, 422: t.Object({ message: t.String() }) },
+      detail: { tags: ['AdminAppearance'], summary: 'Apply dashboard appearance settings' }
     }
   );
