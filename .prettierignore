@@ -8,3 +8,4 @@ drizzle/
 src/assets/
 .txt
 .md
+docs/diagrams/*.html
