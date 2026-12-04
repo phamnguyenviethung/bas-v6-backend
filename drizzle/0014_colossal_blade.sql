@@ -1,0 +1,1 @@
+ALTER TABLE "confessions" ADD COLUMN "hidden_from_mine_at" timestamp;

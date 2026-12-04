@@ -6,6 +6,7 @@ import {
   createSignature,
   getConfessionById,
   getConfessionStatusHistory,
+  hideConfessionForVisitor,
   listConfessions,
   listConfessionsByVisitor,
   uploadConfessionMedia,
@@ -104,6 +105,24 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
       }),
       response: { 200: 'ConfessionPage' },
       detail: { summary: "List the current visitor's own confessions", tags: ['Confession'] }
+    }
+  )
+
+  // Hide one of the visitor's own confessions from /mine; status and moderation are unchanged.
+  .post(
+    '/mine/:id/hide',
+    async ({ params, query, request }) => {
+      const { visitorId } = extractFingerprint(request, query.visitorId);
+      if (!visitorId) {
+        throw new ConfessionError(400, 'visitorId is required (query or x-visitor-id header)');
+      }
+      await hideConfessionForVisitor({ id: params.id, visitorId });
+      return status(204);
+    },
+    {
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
+      query: t.Object({ visitorId: t.Optional(t.String({ minLength: 1 })) }),
+      detail: { summary: "Hide one of the current visitor's confessions from their list", tags: ['Confession'] }
     }
   );
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import db from '@/lib/db/orm';
 import {
   confessionMedia,
@@ -260,7 +260,7 @@ export const listConfessions = async (input: ListConfessionsInput) => {
         search ? or(ilike(confessions.content, `%${search}%`), ilike(confessions.id, `%${search}%`)) : undefined
       )
     : input.visitorId
-      ? eq(confessions.visitorId, input.visitorId)
+      ? and(eq(confessions.visitorId, input.visitorId), isNull(confessions.hiddenFromMineAt))
       : eq(confessions.status, 'published');
 
   // Keyset: rows strictly "older" than the cursor in (createdAt, id) order.
@@ -297,6 +297,18 @@ export const listConfessions = async (input: ListConfessionsInput) => {
 /** Public: a visitor's own confessions, identified by their FingerprintJS id. */
 export const listConfessionsByVisitor = (input: { visitorId: string; cursor?: string; limit?: number }) =>
   listConfessions(input);
+
+/** Public: hide one of the visitor's own confessions from their /mine list. Idempotent. */
+export const hideConfessionForVisitor = async (input: { id: string; visitorId: string }) => {
+  const [hidden] = await db
+    .update(confessions)
+    .set({ hiddenFromMineAt: sql`coalesce(${confessions.hiddenFromMineAt}, now())` })
+    .where(and(eq(confessions.id, input.id), eq(confessions.visitorId, input.visitorId)))
+    .returning({ id: confessions.id });
+  if (!hidden) {
+    throw new ConfessionError(404, 'Confession not found');
+  }
+};
 
 export const getConfessionById = async (id: string) => {
   const confession = await db.query.confessions.findFirst({

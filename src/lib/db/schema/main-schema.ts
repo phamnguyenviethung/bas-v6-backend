@@ -34,6 +34,8 @@ export const confessions = pgTable(
     visitorId: text('visitor_id'),
     ipHash: text('ip_hash'),
     userAgent: text('user_agent'),
+    // Set when the author hides the post from their own /mine list; moderation is unaffected.
+    hiddenFromMineAt: timestamp('hidden_from_mine_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at')
       .defaultNow()

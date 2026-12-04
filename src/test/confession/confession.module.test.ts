@@ -251,6 +251,34 @@ describe('GET /mine (public, by fingerprint)', () => {
   });
 });
 
+describe('POST /mine/:id/hide (public, by fingerprint)', () => {
+  test('204 hides the visitor-owned confession', async () => {
+    dbState.updateRows = [{ id: 'c1' }];
+    const res = await call('/mine/c1/hide?visitorId=v1', { method: 'POST' });
+    expect(res.status).toBe(204);
+    expect(dbState.updatedConfession).toHaveProperty('hiddenFromMineAt');
+    expect(dbState.updateWhere).not.toBeNull();
+  });
+
+  test('204 with the x-visitor-id header', async () => {
+    dbState.updateRows = [{ id: 'c1' }];
+    const res = await call('/mine/c1/hide', { method: 'POST', headers: { 'x-visitor-id': 'v1' } });
+    expect(res.status).toBe(204);
+  });
+
+  test('404 when no confession matches the id and visitor', async () => {
+    dbState.updateRows = [];
+    const res = await call('/mine/other/hide?visitorId=v1', { method: 'POST' });
+    expect(res.status).toBe(404);
+  });
+
+  test('400 without any visitorId', async () => {
+    const res = await call('/mine/c1/hide', { method: 'POST' });
+    expect(res.status).toBe(400);
+    expect(dbState.updatedConfession).toBeNull();
+  });
+});
+
 describe('GET / (private feed)', () => {
   test('401 without the auth marker', async () => {
     const res = await call('/');

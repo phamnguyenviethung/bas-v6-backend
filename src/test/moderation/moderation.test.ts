@@ -87,6 +87,12 @@ test('staff and admins can browse every status without changing the published-on
   await listConfessions({ moderation: {} });
   options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
   expect(options.where).toBeUndefined();
+  await listConfessions({ visitorId: 'v1' });
+  options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
+  expect(new PgDialect().sqlToQuery(options.where).sql).toContain('"hidden_from_mine_at" is null');
+  await listConfessions({ moderation: { status: 'published' } });
+  options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
+  expect(new PgDialect().sqlToQuery(options.where).sql).not.toContain('hidden_from_mine_at');
   await listConfessions({ moderation: { status: 'hidden', search: ' query%_ ' } });
   options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
   const params = new PgDialect().sqlToQuery(options.where).params;

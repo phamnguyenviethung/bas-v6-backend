@@ -154,7 +154,7 @@ for Cloudinary upload failure.
 
 ## GET /mine
 
-**Public.** List the current visitor's own confessions (any status), by FingerprintJS id.
+**Public.** List the current visitor's own confessions (any status), by FingerprintJS id. Confessions the visitor hid are excluded.
 
 **Query params:**
 | Param | Type | Notes |
@@ -166,6 +166,18 @@ for Cloudinary upload failure.
 **Response `200`:** `{ "items": Confession[], "nextCursor": string | null }`
 
 **Errors:** `400` if no visitorId is provided.
+
+---
+
+## POST /mine/:id/hide
+
+**Public.** Hide one of the visitor's own confessions from `GET /mine`. Sets `hidden_from_mine_at`; the moderation status and staff views are unchanged. Idempotent, no undo.
+
+**Query params:** `visitorId` (required, or via `x-visitor-id` header).
+
+**Response `204`:** no body.
+
+**Errors:** `400` if no visitorId is provided; `404` if the id does not belong to this visitor.
 
 ---
 
