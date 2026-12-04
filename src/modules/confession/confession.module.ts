@@ -1,6 +1,7 @@
 import { Elysia, status, t } from 'elysia';
 import { permitted } from '@/lib/auth-guard';
 import {
+  cancelConfessionForVisitor,
   ConfessionError,
   createConfession,
   createSignature,
@@ -123,6 +124,24 @@ const publicRoutes = new Elysia({ name: 'modules.confession.public' })
       params: t.Object({ id: t.String({ minLength: 1 }) }),
       query: t.Object({ visitorId: t.Optional(t.String({ minLength: 1 })) }),
       detail: { summary: "Hide one of the current visitor's confessions from their list", tags: ['Confession'] }
+    }
+  )
+
+  // The author withdraws a pending confession: rejected with a note and hidden from /mine.
+  .post(
+    '/mine/:id/cancel',
+    async ({ params, query, request }) => {
+      const { visitorId } = extractFingerprint(request, query.visitorId);
+      if (!visitorId) {
+        throw new ConfessionError(400, 'visitorId is required (query or x-visitor-id header)');
+      }
+      await cancelConfessionForVisitor({ id: params.id, visitorId });
+      return status(204);
+    },
+    {
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
+      query: t.Object({ visitorId: t.Optional(t.String({ minLength: 1 })) }),
+      detail: { summary: "Withdraw one of the current visitor's pending confessions", tags: ['Confession'] }
     }
   );
 

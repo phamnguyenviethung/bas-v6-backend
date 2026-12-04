@@ -19,6 +19,7 @@ import {
   type VerifiedAsset
 } from '@/lib/cloudinary';
 import {
+  AUTHOR_CANCEL_REASON,
   CONTENT_MIN,
   DEFAULT_PAGE_SIZE,
   MAX_IMAGE_BYTES,
@@ -308,6 +309,39 @@ export const hideConfessionForVisitor = async (input: { id: string; visitorId: s
   if (!hidden) {
     throw new ConfessionError(404, 'Confession not found');
   }
+};
+
+/** Public: the author withdraws a still-pending confession; it is rejected and hidden from /mine. */
+export const cancelConfessionForVisitor = async (input: { id: string; visitorId: string }) => {
+  const current = await db.query.confessions.findFirst({
+    where: and(eq(confessions.id, input.id), eq(confessions.visitorId, input.visitorId))
+  });
+  if (!current) {
+    throw new ConfessionError(404, 'Confession not found');
+  }
+  if (current.status !== 'pending') {
+    throw new ConfessionError(409, 'Confession is no longer pending');
+  }
+
+  await db.transaction(async (tx) => {
+    const [cancelled] = await tx
+      .update(confessions)
+      .set({ status: 'rejected', hiddenFromMineAt: new Date() })
+      .where(
+        and(eq(confessions.id, input.id), eq(confessions.visitorId, input.visitorId), eq(confessions.status, 'pending'))
+      )
+      .returning({ id: confessions.id });
+    if (!cancelled) throw new ConfessionError(409, 'Confession is no longer pending');
+
+    await tx.insert(confessionStatusHistory).values({
+      id: randomUUID(),
+      confessionId: input.id,
+      fromStatus: 'pending',
+      toStatus: 'rejected',
+      changedBy: null,
+      reason: AUTHOR_CANCEL_REASON
+    });
+  });
 };
 
 export const getConfessionById = async (id: string) => {

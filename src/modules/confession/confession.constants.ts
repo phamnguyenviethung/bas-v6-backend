@@ -27,6 +27,9 @@ export const CONFESSION_STATUSES = ['pending', 'published', 'hidden', 'rejected'
 export const CONFESSION_REACTIONS = ['red_flag', 'green_flag', 'yellow_flag', 'love', 'angry'] as const;
 export type ConfessionReaction = (typeof CONFESSION_REACTIONS)[number];
 
+/** History note recorded when the author withdraws a pending confession. */
+export const AUTHOR_CANCEL_REASON = 'Người gửi không muốn đăng';
+
 /** Max length of an optional status-change reason note. */
 export const STATUS_REASON_MAX = 500;
 

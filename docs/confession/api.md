@@ -181,6 +181,18 @@ for Cloudinary upload failure.
 
 ---
 
+## POST /mine/:id/cancel
+
+**Public.** The author withdraws one of their own `pending` confessions. It becomes `rejected` (history reason `Người gửi không muốn đăng`, no staff actor) and is hidden from `GET /mine`.
+
+**Query params:** `visitorId` (required, or via `x-visitor-id` header).
+
+**Response `204`:** no body.
+
+**Errors:** `400` if no visitorId is provided; `404` if the id does not belong to this visitor; `409` if it is no longer pending.
+
+---
+
 ## GET /
 
 **Private (requires session).** Cursor-paginated feed of `published` confessions.

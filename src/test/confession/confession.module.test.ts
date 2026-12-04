@@ -279,6 +279,53 @@ describe('POST /mine/:id/hide (public, by fingerprint)', () => {
   });
 });
 
+describe('POST /mine/:id/cancel (public, by fingerprint)', () => {
+  test('204 rejects the pending confession with the author note and hides it from /mine', async () => {
+    dbState.findFirst = { id: 'c1', status: 'pending', visitorId: 'v1' };
+    dbState.updateRows = [{ id: 'c1' }];
+    const res = await call('/mine/c1/cancel?visitorId=v1', { method: 'POST' });
+    expect(res.status).toBe(204);
+    expect(dbState.updatedConfession.status).toBe('rejected');
+    expect(dbState.updatedConfession.hiddenFromMineAt).toBeInstanceOf(Date);
+    expect(dbState.insertedHistory).toEqual([
+      expect.objectContaining({
+        confessionId: 'c1',
+        fromStatus: 'pending',
+        toStatus: 'rejected',
+        changedBy: null,
+        reason: 'Người gửi không muốn đăng'
+      })
+    ]);
+  });
+
+  test('404 when the confession does not belong to the visitor', async () => {
+    dbState.findFirst = undefined;
+    const res = await call('/mine/c1/cancel?visitorId=v2', { method: 'POST' });
+    expect(res.status).toBe(404);
+    expect(dbState.updatedConfession).toBeNull();
+  });
+
+  test('409 once the confession has left the pending queue', async () => {
+    dbState.findFirst = { id: 'c1', status: 'published', visitorId: 'v1' };
+    const res = await call('/mine/c1/cancel?visitorId=v1', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(dbState.insertedHistory).toEqual([]);
+  });
+
+  test('409 when a moderator decides between the check and the write', async () => {
+    dbState.findFirst = { id: 'c1', status: 'pending', visitorId: 'v1' };
+    dbState.updateRows = [];
+    const res = await call('/mine/c1/cancel?visitorId=v1', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(dbState.insertedHistory).toEqual([]);
+  });
+
+  test('400 without any visitorId', async () => {
+    const res = await call('/mine/c1/cancel', { method: 'POST' });
+    expect(res.status).toBe(400);
+  });
+});
+
 describe('GET / (private feed)', () => {
   test('401 without the auth marker', async () => {
     const res = await call('/');
