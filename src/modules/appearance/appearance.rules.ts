@@ -1,3 +1,4 @@
+export type AppearanceTarget = 'confessions' | 'dashboard';
 export type Appearance = { themeId: 'default' | 'xmas'; decorEnabled: boolean; effectsEnabled: boolean };
 export const defaultAppearance: Appearance = { themeId: 'default', decorEnabled: true, effectsEnabled: false };
 export function publicAppearance(input: Appearance): Appearance {

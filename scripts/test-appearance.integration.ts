@@ -78,26 +78,33 @@ try {
     assert.deepEqual(await initial.json(), { themeId: 'default', decorEnabled: true, effectsEnabled: false });
     checks++;
     check(initial.headers.get('cache-control') === 'no-store', 'Public settings are not cached');
+    const initialDashboard = await call('/dashboard-appearance');
+    check(initialDashboard.status === 200, 'Public dashboard endpoint needs no authentication');
+    assert.deepEqual(await initialDashboard.json(), { themeId: 'default', decorEnabled: true, effectsEnabled: false });
+    checks++;
+    check(initialDashboard.headers.get('cache-control') === 'no-store', 'Public dashboard settings are not cached');
     const xmas = { themeId: 'xmas', decorEnabled: true, effectsEnabled: true };
-    for (const method of ['GET', 'PUT']) {
-      check(
-        (await call('/admin/site-appearance', method, method === 'PUT' ? xmas : undefined)).status === 401,
-        `Anonymous ${method} rejected`
-      );
-      check(
-        (await call('/admin/site-appearance', method, method === 'PUT' ? xmas : undefined, staffCookie)).status === 403,
-        `Staff ${method} rejected`
-      );
+    for (const path of ['/admin/site-appearance', '/admin/dashboard-appearance']) {
+      for (const method of ['GET', 'PUT']) {
+        check(
+          (await call(path, method, method === 'PUT' ? xmas : undefined)).status === 401,
+          `Anonymous ${method} ${path} rejected`
+        );
+        check(
+          (await call(path, method, method === 'PUT' ? xmas : undefined, staffCookie)).status === 403,
+          `Staff ${method} ${path} rejected`
+        );
+      }
+      for (const body of [
+        { ...xmas, themeId: 'custom' },
+        { ...xmas, decorEnabled: false },
+        { ...xmas, themeId: 'default' },
+        { themeId: 'xmas' }
+      ])
+        check((await call(path, 'PUT', body, cookie)).status === 422, `Invalid settings rejected for ${path}`);
     }
-    for (const body of [
-      { ...xmas, themeId: 'custom' },
-      { ...xmas, decorEnabled: false },
-      { ...xmas, themeId: 'default' },
-      { themeId: 'xmas' }
-    ])
-      check((await call('/admin/site-appearance', 'PUT', body, cookie)).status === 422, 'Invalid settings rejected');
     const saved = await call('/admin/site-appearance', 'PUT', xmas, cookie);
-    check(saved.status === 200, 'Admin applies Xmas');
+    check(saved.status === 200, 'Admin applies Xmas to Confessions');
     const record = (await saved.json()) as { updatedBy: string; updatedAt: string };
     check(
       record.updatedBy === admin.id && Boolean(record.updatedAt),
@@ -105,14 +112,41 @@ try {
     );
     assert.deepEqual(await (await call('/site-appearance')).json(), xmas);
     checks++;
+    assert.deepEqual(await (await call('/dashboard-appearance')).json(), {
+      themeId: 'default',
+      decorEnabled: true,
+      effectsEnabled: false
+    });
+    checks++;
+    const xmasStatic = { themeId: 'xmas', decorEnabled: true, effectsEnabled: false };
+    const savedDashboard = await call('/admin/dashboard-appearance', 'PUT', xmasStatic, cookie);
+    check(savedDashboard.status === 200, 'Admin applies Xmas independently to Dashboard');
+    const dashRecord = (await savedDashboard.json()) as { updatedBy: string; updatedAt: string };
+    check(
+      dashRecord.updatedBy === admin.id && Boolean(dashRecord.updatedAt),
+      'Dashboard update records its authenticated actor and time'
+    );
+    assert.deepEqual(await (await call('/dashboard-appearance')).json(), xmasStatic);
+    checks++;
+    assert.deepEqual(await (await call('/site-appearance')).json(), xmas);
+    checks++;
     const restarted = makeApp();
     assert.deepEqual(await (await restarted.handle(new Request('http://localhost/api/site-appearance'))).json(), xmas);
-    checks++;
+    assert.deepEqual(
+      await (await restarted.handle(new Request('http://localhost/api/dashboard-appearance'))).json(),
+      xmasStatic
+    );
+    checks += 2;
     const reconnected = new Pool({ connectionString: url.href, max: 1 });
     try {
+      const rows = (await reconnected.query('select id, theme_id from site_appearance order by id')).rows;
       check(
-        (await reconnected.query('select theme_id from site_appearance')).rows[0].theme_id === 'xmas',
-        'Settings persist across DB connections'
+        rows.length === 2 &&
+          rows[0].id === 'confessions' &&
+          rows[0].theme_id === 'xmas' &&
+          rows[1].id === 'dashboard' &&
+          rows[1].theme_id === 'xmas',
+        'Both target settings persist across DB connections'
       );
     } finally {
       await reconnected.end();
@@ -126,13 +160,29 @@ try {
           cookie
         )
       ).status === 200,
-      'Admin can restore default'
+      'Admin can restore Confessions default'
+    );
+    check(
+      (
+        await call(
+          '/admin/dashboard-appearance',
+          'PUT',
+          { themeId: 'default', decorEnabled: true, effectsEnabled: false },
+          cookie
+        )
+      ).status === 200,
+      'Admin can restore Dashboard default'
     );
     await sql.query('delete from site_appearance');
-    check((await call('/site-appearance')).status === 200, 'Missing singleton safely defaults');
+    check((await call('/site-appearance')).status === 200, 'Missing confessions row safely defaults');
+    check((await call('/dashboard-appearance')).status === 200, 'Missing dashboard row safely defaults');
     check(
       (await call('/admin/site-appearance', 'PUT', xmas, cookie)).status === 200,
-      'Admin save recreates missing singleton'
+      'Admin save recreates missing confessions row'
+    );
+    check(
+      (await call('/admin/dashboard-appearance', 'PUT', xmas, cookie)).status === 200,
+      'Admin save recreates missing dashboard row'
     );
     console.log(`Appearance integration: ${checks} checks passed (disposable PostgreSQL, real cookie auth).`);
   } finally {
