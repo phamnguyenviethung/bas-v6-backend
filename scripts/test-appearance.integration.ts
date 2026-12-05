@@ -8,6 +8,13 @@ const control = new Pool({ connectionString: original, max: 1 });
 const name = `bas_appearance_${crypto.randomUUID().replaceAll('-', '')}`;
 let db: { $client: { end: () => Promise<void>; query: (sql: string) => Promise<unknown> } } | undefined;
 let checks = 0;
+// Public endpoints also report where the theme came from and when it expires.
+const resolved = (appearance: Record<string, unknown>) => ({
+  ...appearance,
+  source: 'default',
+  label: null,
+  activeUntil: null
+});
 const check = (value: unknown, message: string) => {
   assert.ok(value, message);
   checks++;
@@ -75,12 +82,15 @@ try {
       );
     const initial = await call('/site-appearance');
     check(initial.status === 200, 'Public endpoint needs no authentication');
-    assert.deepEqual(await initial.json(), { themeId: 'default', decorEnabled: true, effectsEnabled: false });
+    assert.deepEqual(await initial.json(), resolved({ themeId: 'default', decorEnabled: true, effectsEnabled: false }));
     checks++;
     check(initial.headers.get('cache-control') === 'no-store', 'Public settings are not cached');
     const initialDashboard = await call('/dashboard-appearance');
     check(initialDashboard.status === 200, 'Public dashboard endpoint needs no authentication');
-    assert.deepEqual(await initialDashboard.json(), { themeId: 'default', decorEnabled: true, effectsEnabled: false });
+    assert.deepEqual(
+      await initialDashboard.json(),
+      resolved({ themeId: 'default', decorEnabled: true, effectsEnabled: false })
+    );
     checks++;
     check(initialDashboard.headers.get('cache-control') === 'no-store', 'Public dashboard settings are not cached');
     const xmas = { themeId: 'xmas', decorEnabled: true, effectsEnabled: true };
@@ -110,13 +120,12 @@ try {
       record.updatedBy === admin.id && Boolean(record.updatedAt),
       'Update records its authenticated actor and time'
     );
-    assert.deepEqual(await (await call('/site-appearance')).json(), xmas);
+    assert.deepEqual(await (await call('/site-appearance')).json(), resolved(xmas));
     checks++;
-    assert.deepEqual(await (await call('/dashboard-appearance')).json(), {
-      themeId: 'default',
-      decorEnabled: true,
-      effectsEnabled: false
-    });
+    assert.deepEqual(
+      await (await call('/dashboard-appearance')).json(),
+      resolved({ themeId: 'default', decorEnabled: true, effectsEnabled: false })
+    );
     checks++;
     const xmasStatic = { themeId: 'xmas', decorEnabled: true, effectsEnabled: false };
     const savedDashboard = await call('/admin/dashboard-appearance', 'PUT', xmasStatic, cookie);
@@ -126,15 +135,18 @@ try {
       dashRecord.updatedBy === admin.id && Boolean(dashRecord.updatedAt),
       'Dashboard update records its authenticated actor and time'
     );
-    assert.deepEqual(await (await call('/dashboard-appearance')).json(), xmasStatic);
+    assert.deepEqual(await (await call('/dashboard-appearance')).json(), resolved(xmasStatic));
     checks++;
-    assert.deepEqual(await (await call('/site-appearance')).json(), xmas);
+    assert.deepEqual(await (await call('/site-appearance')).json(), resolved(xmas));
     checks++;
     const restarted = makeApp();
-    assert.deepEqual(await (await restarted.handle(new Request('http://localhost/api/site-appearance'))).json(), xmas);
+    assert.deepEqual(
+      await (await restarted.handle(new Request('http://localhost/api/site-appearance'))).json(),
+      resolved(xmas)
+    );
     assert.deepEqual(
       await (await restarted.handle(new Request('http://localhost/api/dashboard-appearance'))).json(),
-      xmasStatic
+      resolved(xmasStatic)
     );
     checks += 2;
     const reconnected = new Pool({ connectionString: url.href, max: 1 });

@@ -85,6 +85,8 @@ const routes: [Need, string, string, unknown?][] = [
   ['super-admin', 'DELETE', '/admin/confession-categories/post'],
   ['super-admin', 'GET', '/admin/site-appearance'],
   ['super-admin', 'PUT', '/admin/site-appearance', { themeId: 'default', decorEnabled: false, effectsEnabled: false }],
+  ['super-admin', 'GET', '/admin/appearance/confessions/schedules'],
+  ['super-admin', 'DELETE', '/admin/appearance/dashboard/schedules/s1'],
   ['super-admin', 'GET', '/roles/'],
   ['super-admin', 'POST', '/roles/', { code: 'helper', name: 'Helper', permissions: ['confessions:read'] }],
   ['super-admin', 'PATCH', '/roles/r1', { name: 'Renamed' }],
