@@ -149,11 +149,16 @@ describe('theme schedule API', () => {
     expect(typeof body.activeUntil).toBe('string');
   });
 
+  test('one schedule drives both apps', async () => {
+    rows.set(siteThemeSchedules, [{ ...xmas, startsAt: at(future(-1)), endsAt: at(future(1)) }]);
+    const res = await call('GET', '/dashboard-appearance', undefined, {});
+    expect(((await res.json()) as any).source).toBe('schedule');
+  });
+
   test('creates a non-overlapping schedule', async () => {
-    const res = await call('POST', '/admin/appearance/confessions/schedules', draft);
+    const res = await call('POST', '/admin/appearance/schedules', draft);
     expect(res.status).toBe(201);
     expect(inserted[0]).toMatchObject({
-      target: 'confessions',
       themeId: 'xmas',
       label: 'Noel',
       createdBy: 'test-user'
@@ -162,19 +167,17 @@ describe('theme schedule API', () => {
 
   test('409 with the conflicting schedule when ranges overlap', async () => {
     rows.set(siteThemeSchedules, [{ id: 's1', label: 'Giáng sinh', startsAt: at(future(2)), endsAt: at(future(5)) }]);
-    const res = await call('POST', '/admin/appearance/confessions/schedules', draft);
+    const res = await call('POST', '/admin/appearance/schedules', draft);
     expect(res.status).toBe(409);
     expect(((await res.json()) as any).conflict).toMatchObject({ id: 's1', label: 'Giáng sinh' });
     expect(inserted).toHaveLength(0);
   });
 
   test('422 when the range is empty or already over', async () => {
-    expect(
-      (await call('POST', '/admin/appearance/confessions/schedules', { ...draft, endsAt: draft.startsAt })).status
-    ).toBe(422);
+    expect((await call('POST', '/admin/appearance/schedules', { ...draft, endsAt: draft.startsAt })).status).toBe(422);
     expect(
       (
-        await call('POST', '/admin/appearance/dashboard/schedules', {
+        await call('POST', '/admin/appearance/schedules', {
           ...draft,
           startsAt: future(-3),
           endsAt: future(-1)
@@ -184,14 +187,14 @@ describe('theme schedule API', () => {
   });
 
   test('404 when updating or deleting a missing schedule', async () => {
-    expect((await call('PATCH', '/admin/appearance/confessions/schedules/missing', draft)).status).toBe(404);
-    expect((await call('DELETE', '/admin/appearance/confessions/schedules/missing')).status).toBe(404);
+    expect((await call('PATCH', '/admin/appearance/schedules/missing', draft)).status).toBe(404);
+    expect((await call('DELETE', '/admin/appearance/schedules/missing')).status).toBe(404);
   });
 
   test('schedule routes require a super admin', async () => {
-    expect((await call('GET', '/admin/appearance/confessions/schedules', undefined, {})).status).toBe(401);
+    expect((await call('GET', '/admin/appearance/schedules', undefined, {})).status).toBe(401);
     const staff = { 'x-test-auth': 'ok', 'x-test-role': 'staff', 'x-test-super-admin': 'false' };
-    expect((await call('POST', '/admin/appearance/confessions/schedules', draft, staff)).status).toBe(403);
+    expect((await call('POST', '/admin/appearance/schedules', draft, staff)).status).toBe(403);
     expect(inserted).toHaveLength(0);
   });
 });

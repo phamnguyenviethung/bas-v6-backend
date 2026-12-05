@@ -39,27 +39,23 @@ export async function resolveAppearance(target: AppearanceTarget, now = new Date
     db
       .select()
       .from(siteThemeSchedules)
-      .where(and(eq(siteThemeSchedules.target, target), gt(siteThemeSchedules.endsAt, now)))
+      .where(gt(siteThemeSchedules.endsAt, now))
       .orderBy(asc(siteThemeSchedules.startsAt))
       .limit(2)
   ]);
   return resolveFromSchedules(fallback, upcoming, now);
 }
 
-export function listSchedules(target: AppearanceTarget, includeEnded = false, now = new Date()) {
+export function listSchedules(includeEnded = false, now = new Date()) {
   return db
     .select()
     .from(siteThemeSchedules)
-    .where(
-      includeEnded
-        ? eq(siteThemeSchedules.target, target)
-        : and(eq(siteThemeSchedules.target, target), gt(siteThemeSchedules.endsAt, now))
-    )
+    .where(includeEnded ? undefined : gt(siteThemeSchedules.endsAt, now))
     .orderBy(includeEnded ? desc(siteThemeSchedules.startsAt) : asc(siteThemeSchedules.startsAt));
 }
 
 // staffTransaction holds a global advisory lock, so concurrent writers cannot both pass this check.
-async function assertNoOverlap(tx: Transaction, target: AppearanceTarget, input: ScheduleInput, ignoreId?: string) {
+async function assertNoOverlap(tx: Transaction, input: ScheduleInput, ignoreId?: string) {
   const [conflict] = await tx
     .select({
       id: siteThemeSchedules.id,
@@ -70,7 +66,6 @@ async function assertNoOverlap(tx: Transaction, target: AppearanceTarget, input:
     .from(siteThemeSchedules)
     .where(
       and(
-        eq(siteThemeSchedules.target, target),
         lt(siteThemeSchedules.startsAt, input.endsAt),
         gt(siteThemeSchedules.endsAt, input.startsAt),
         ignoreId ? ne(siteThemeSchedules.id, ignoreId) : undefined
@@ -93,41 +88,41 @@ function scheduleValues(input: ScheduleInput) {
   };
 }
 
-export async function createSchedule(target: AppearanceTarget, input: ScheduleInput, actor: string, now = new Date()) {
+export async function createSchedule(input: ScheduleInput, actor: string, now = new Date()) {
   validateScheduleInput(input);
   if (input.endsAt <= now) throw new AppearanceError(422, 'Schedule has already ended');
   return staffTransaction(async (tx) => {
     await requireSuperAdmin(tx, actor);
-    await assertNoOverlap(tx, target, input);
+    await assertNoOverlap(tx, input);
     const [row] = await tx
       .insert(siteThemeSchedules)
-      .values({ id: randomUUID(), target, ...scheduleValues(input), createdBy: actor, updatedBy: actor })
+      .values({ id: randomUUID(), ...scheduleValues(input), createdBy: actor, updatedBy: actor })
       .returning();
     return row!;
   });
 }
 
-export async function updateSchedule(target: AppearanceTarget, id: string, input: ScheduleInput, actor: string) {
+export async function updateSchedule(id: string, input: ScheduleInput, actor: string) {
   validateScheduleInput(input);
   return staffTransaction(async (tx) => {
     await requireSuperAdmin(tx, actor);
-    await assertNoOverlap(tx, target, input, id);
+    await assertNoOverlap(tx, input, id);
     const [row] = await tx
       .update(siteThemeSchedules)
       .set({ ...scheduleValues(input), updatedBy: actor, updatedAt: new Date() })
-      .where(and(eq(siteThemeSchedules.id, id), eq(siteThemeSchedules.target, target)))
+      .where(eq(siteThemeSchedules.id, id))
       .returning();
     if (!row) throw new AppearanceError(404, 'Schedule not found');
     return row;
   });
 }
 
-export async function deleteSchedule(target: AppearanceTarget, id: string, actor: string) {
+export async function deleteSchedule(id: string, actor: string) {
   return staffTransaction(async (tx) => {
     await requireSuperAdmin(tx, actor);
     const [row] = await tx
       .delete(siteThemeSchedules)
-      .where(and(eq(siteThemeSchedules.id, id), eq(siteThemeSchedules.target, target)))
+      .where(eq(siteThemeSchedules.id, id))
       .returning({ id: siteThemeSchedules.id });
     if (!row) throw new AppearanceError(404, 'Schedule not found');
   });

@@ -24,7 +24,6 @@ const publicSchema = t.Object({
   activeUntil: t.Nullable(t.Date())
 });
 const adminSchema = t.Object({ ...fields, updatedAt: t.Nullable(t.Date()), updatedBy: t.Nullable(t.String()) });
-const targetParam = t.Union([t.Literal('confessions'), t.Literal('dashboard')]);
 const scheduleBody = t.Object(
   {
     ...fields,
@@ -36,7 +35,6 @@ const scheduleBody = t.Object(
 );
 const scheduleSchema = t.Object({
   id: t.String(),
-  target: targetParam,
   ...fields,
   label: t.Nullable(t.String()),
   startsAt: t.Date(),
@@ -58,7 +56,6 @@ function adminAppearance(row: Awaited<ReturnType<typeof readAppearance>>) {
 function presentSchedule(row: Awaited<ReturnType<typeof createSchedule>>) {
   return {
     id: row.id,
-    target: row.target,
     ...publicAppearance(row),
     label: row.label,
     startsAt: row.startsAt,
@@ -136,48 +133,44 @@ export const appearanceModule = new Elysia({ name: 'modules.appearance' })
     }
   )
   .get(
-    '/admin/appearance/:target/schedules',
-    async ({ params, query, set }) => {
+    '/admin/appearance/schedules',
+    async ({ query, set }) => {
       set.headers['Cache-Control'] = 'private, no-store';
-      return (await listSchedules(params.target, query.includeEnded ?? false)).map(presentSchedule);
+      return (await listSchedules(query.includeEnded ?? false)).map(presentSchedule);
     },
     {
-      params: t.Object({ target: targetParam }),
       query: t.Object({ includeEnded: t.Optional(t.Boolean()) }),
       response: t.Array(scheduleSchema),
       detail: { tags: ['AdminAppearance'], summary: 'List theme schedules (running and upcoming by default)' }
     }
   )
   .post(
-    '/admin/appearance/:target/schedules',
-    async ({ params, body, session }) =>
-      status(201, presentSchedule(await createSchedule(params.target, body, session.sub))),
+    '/admin/appearance/schedules',
+    async ({ body, session }) => status(201, presentSchedule(await createSchedule(body, session.sub))),
     {
-      params: t.Object({ target: targetParam }),
       body: scheduleBody,
       response: { 201: scheduleSchema, 409: conflictSchema, 422: errorSchema },
-      detail: { tags: ['AdminAppearance'], summary: 'Schedule a theme for a time range' }
+      detail: { tags: ['AdminAppearance'], summary: 'Schedule a theme for both apps over a time range' }
     }
   )
   .patch(
-    '/admin/appearance/:target/schedules/:id',
-    async ({ params, body, session }) =>
-      presentSchedule(await updateSchedule(params.target, params.id, body, session.sub)),
+    '/admin/appearance/schedules/:id',
+    async ({ params, body, session }) => presentSchedule(await updateSchedule(params.id, body, session.sub)),
     {
-      params: t.Object({ target: targetParam, id: t.String({ minLength: 1 }) }),
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
       body: scheduleBody,
       response: { 200: scheduleSchema, 404: errorSchema, 409: conflictSchema, 422: errorSchema },
       detail: { tags: ['AdminAppearance'], summary: 'Update a theme schedule' }
     }
   )
   .delete(
-    '/admin/appearance/:target/schedules/:id',
+    '/admin/appearance/schedules/:id',
     async ({ params, session }) => {
-      await deleteSchedule(params.target, params.id, session.sub);
+      await deleteSchedule(params.id, session.sub);
       return status(204);
     },
     {
-      params: t.Object({ target: targetParam, id: t.String({ minLength: 1 }) }),
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
       detail: { tags: ['AdminAppearance'], summary: 'Delete a theme schedule' }
     }
   );

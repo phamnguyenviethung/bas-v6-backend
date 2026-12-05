@@ -25,12 +25,11 @@ export const siteAppearance = pgTable(
   ]
 );
 
-// Time-boxed overrides of site_appearance; [starts_at, ends_at) ranges never overlap within a target.
+// Time-boxed overrides of site_appearance for every app; [starts_at, ends_at) ranges never overlap.
 export const siteThemeSchedules = pgTable(
   'site_theme_schedules',
   {
     id: text('id').primaryKey(),
-    target: text('target').$type<AppearanceTarget>().notNull(),
     themeId: text('theme_id').$type<'default' | 'xmas'>().notNull(),
     decorEnabled: boolean('decor_enabled').notNull(),
     effectsEnabled: boolean('effects_enabled').notNull(),
@@ -43,8 +42,7 @@ export const siteThemeSchedules = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
-    index('site_theme_schedules_window_idx').on(table.target, table.startsAt, table.endsAt),
-    check('site_theme_schedules_target', sql`${table.target} in ('confessions', 'dashboard')`),
+    index('site_theme_schedules_window_idx').on(table.startsAt, table.endsAt),
     check('site_theme_schedules_theme', sql`${table.themeId} in ('default', 'xmas')`),
     check(
       'site_theme_schedules_effects',
