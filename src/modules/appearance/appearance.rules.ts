@@ -1,11 +1,14 @@
+import type { ThemeId } from '@/lib/db/schema/appearance-schema';
+
+export type { ThemeId };
 export type AppearanceTarget = 'confessions' | 'dashboard';
-export type Appearance = { themeId: 'default' | 'xmas'; decorEnabled: boolean; effectsEnabled: boolean };
+export type Appearance = { themeId: ThemeId; decorEnabled: boolean; effectsEnabled: boolean };
 export const defaultAppearance: Appearance = { themeId: 'default', decorEnabled: true, effectsEnabled: false };
 export function publicAppearance(input: Appearance): Appearance {
   return { themeId: input.themeId, decorEnabled: input.decorEnabled, effectsEnabled: input.effectsEnabled };
 }
 export function validAppearance(input: Appearance) {
-  return !input.effectsEnabled || (input.decorEnabled && input.themeId === 'xmas');
+  return !input.effectsEnabled || (input.decorEnabled && input.themeId !== 'default');
 }
 
 export const SCHEDULE_LABEL_MAX = 80;
@@ -42,7 +45,7 @@ export function resolveFromSchedules(fallback: Appearance, upcoming: ScheduleWin
 }
 
 export function validateScheduleInput(input: Appearance & { startsAt: Date; endsAt: Date; label?: string | null }) {
-  if (!validAppearance(input)) throw new AppearanceError(422, 'Effects require Xmas decorations');
+  if (!validAppearance(input)) throw new AppearanceError(422, 'Effects require a seasonal theme with decorations');
   if (Number.isNaN(input.startsAt.getTime()) || Number.isNaN(input.endsAt.getTime())) {
     throw new AppearanceError(422, 'Invalid schedule time');
   }

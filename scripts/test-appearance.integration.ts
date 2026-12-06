@@ -94,6 +94,9 @@ try {
     checks++;
     check(initialDashboard.headers.get('cache-control') === 'no-store', 'Public dashboard settings are not cached');
     const xmas = { themeId: 'xmas', decorEnabled: true, effectsEnabled: true };
+    const newYear = { themeId: 'new-year', decorEnabled: true, effectsEnabled: true };
+    const tet = { themeId: 'tet', decorEnabled: true, effectsEnabled: true };
+    const tetStatic = { themeId: 'tet', decorEnabled: true, effectsEnabled: false };
     for (const path of ['/admin/site-appearance', '/admin/dashboard-appearance']) {
       for (const method of ['GET', 'PUT']) {
         check(
@@ -108,6 +111,8 @@ try {
       for (const body of [
         { ...xmas, themeId: 'custom' },
         { ...xmas, decorEnabled: false },
+        { ...newYear, decorEnabled: false },
+        { ...tet, decorEnabled: false },
         { ...xmas, themeId: 'default' },
         { themeId: 'xmas' }
       ])
@@ -163,6 +168,24 @@ try {
     } finally {
       await reconnected.end();
     }
+    check(
+      (await call('/admin/site-appearance', 'PUT', newYear, cookie)).status === 200,
+      'Admin applies New Year to Confessions'
+    );
+    assert.deepEqual(await (await call('/site-appearance')).json(), resolved(newYear));
+    checks++;
+    check(
+      (await call('/admin/dashboard-appearance', 'PUT', tetStatic, cookie)).status === 200,
+      'Admin applies static Tet to Dashboard'
+    );
+    assert.deepEqual(await (await call('/dashboard-appearance')).json(), resolved(tetStatic));
+    checks++;
+    check(
+      (await call('/admin/site-appearance', 'PUT', tet, cookie)).status === 200,
+      'Admin applies Tet to Confessions'
+    );
+    assert.deepEqual(await (await call('/site-appearance')).json(), resolved(tet));
+    checks++;
     check(
       (
         await call(

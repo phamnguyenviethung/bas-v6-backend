@@ -120,6 +120,13 @@
       "when": 1796429376079,
       "tag": "0016_small_stepford_cuckoos",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796548164068,
+      "tag": "0017_stale_whiplash",
+      "breakpoints": true
     }
   ]
 }

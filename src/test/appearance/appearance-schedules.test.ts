@@ -24,11 +24,20 @@ const xmas: ScheduleWindow = {
 const spring: ScheduleWindow = {
   ...xmas,
   id: 's2',
-  label: 'Tết',
-  themeId: 'default',
-  effectsEnabled: false,
+  label: 'Tết cổ truyền',
+  themeId: 'tet',
+  effectsEnabled: true,
   startsAt: at('2027-02-01T00:00:00Z'),
   endsAt: at('2027-02-10T00:00:00Z')
+};
+const newYear: ScheduleWindow = {
+  ...xmas,
+  id: 's3',
+  label: 'Tết Tây',
+  themeId: 'new-year',
+  effectsEnabled: true,
+  startsAt: at('2026-12-31T00:00:00Z'),
+  endsAt: at('2027-01-03T00:00:00Z')
 };
 const fallback = { themeId: 'default' as const, decorEnabled: false, effectsEnabled: false };
 
@@ -77,8 +86,22 @@ describe('schedule validation', () => {
   test('rejects empty ranges, invalid effects and long labels', () => {
     const base = { ...defaultAppearance, startsAt: xmas.startsAt, endsAt: xmas.endsAt };
     expect(() => validateScheduleInput(base)).not.toThrow();
+    expect(() =>
+      validateScheduleInput({ ...base, themeId: 'new-year', decorEnabled: true, effectsEnabled: true })
+    ).not.toThrow();
+    expect(() =>
+      validateScheduleInput({ ...base, themeId: 'tet', decorEnabled: true, effectsEnabled: true })
+    ).not.toThrow();
     expect(() => validateScheduleInput({ ...base, endsAt: base.startsAt })).toThrow(AppearanceError);
-    expect(() => validateScheduleInput({ ...base, effectsEnabled: true })).toThrow('Effects require Xmas decorations');
+    expect(() => validateScheduleInput({ ...base, effectsEnabled: true })).toThrow(
+      'Effects require a seasonal theme with decorations'
+    );
+    expect(() =>
+      validateScheduleInput({ ...base, themeId: 'new-year', decorEnabled: false, effectsEnabled: true })
+    ).toThrow('Effects require a seasonal theme with decorations');
+    expect(() => validateScheduleInput({ ...base, themeId: 'tet', decorEnabled: false, effectsEnabled: true })).toThrow(
+      'Effects require a seasonal theme with decorations'
+    );
     expect(() => validateScheduleInput({ ...base, label: 'x'.repeat(81) })).toThrow(AppearanceError);
   });
 });
@@ -162,6 +185,39 @@ describe('theme schedule API', () => {
       themeId: 'xmas',
       label: 'Noel',
       createdBy: 'test-user'
+    });
+  });
+
+  test('creates and resolves new-year and tet schedules', async () => {
+    const createNewYear = await call('POST', '/admin/appearance/schedules', {
+      ...draft,
+      themeId: 'new-year',
+      label: 'Tết Tây',
+      startsAt: future(4),
+      endsAt: future(6)
+    });
+    expect(createNewYear.status).toBe(201);
+    const createTet = await call('POST', '/admin/appearance/schedules', {
+      ...draft,
+      themeId: 'tet',
+      label: 'Tết cổ truyền',
+      startsAt: future(7),
+      endsAt: future(10)
+    });
+    expect(createTet.status).toBe(201);
+
+    rows.set(siteThemeSchedules, [{ ...newYear, startsAt: at(future(-1)), endsAt: at(future(1)) }]);
+    expect(await (await call('GET', '/site-appearance', undefined, {})).json()).toMatchObject({
+      themeId: 'new-year',
+      source: 'schedule',
+      label: 'Tết Tây'
+    });
+
+    rows.set(siteThemeSchedules, [{ ...spring, startsAt: at(future(-1)), endsAt: at(future(1)) }]);
+    expect(await (await call('GET', '/site-appearance', undefined, {})).json()).toMatchObject({
+      themeId: 'tet',
+      source: 'schedule',
+      label: 'Tết cổ truyền'
     });
   });
 

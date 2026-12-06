@@ -12,7 +12,7 @@ import {
   updateSchedule
 } from './appearance.service';
 const fields = {
-  themeId: t.Union([t.Literal('default'), t.Literal('xmas')]),
+  themeId: t.Union([t.Literal('default'), t.Literal('xmas'), t.Literal('new-year'), t.Literal('tet')]),
   decorEnabled: t.Boolean(),
   effectsEnabled: t.Boolean()
 };
@@ -102,7 +102,7 @@ export const appearanceModule = new Elysia({ name: 'modules.appearance' })
     '/admin/site-appearance',
     async ({ body, session, set }) => {
       set.headers['Cache-Control'] = 'private, no-store';
-      if (!validAppearance(body)) return status(422, { message: 'Effects require Xmas decorations' });
+      if (!validAppearance(body)) return status(422, { message: 'Effects require a seasonal theme with decorations' });
       return adminAppearance(await saveAppearance(body, session.sub, 'confessions'));
     },
     {
@@ -123,7 +123,7 @@ export const appearanceModule = new Elysia({ name: 'modules.appearance' })
     '/admin/dashboard-appearance',
     async ({ body, session, set }) => {
       set.headers['Cache-Control'] = 'private, no-store';
-      if (!validAppearance(body)) return status(422, { message: 'Effects require Xmas decorations' });
+      if (!validAppearance(body)) return status(422, { message: 'Effects require a seasonal theme with decorations' });
       return adminAppearance(await saveAppearance(body, session.sub, 'dashboard'));
     },
     {
