@@ -144,7 +144,7 @@ const runRelational = (args: any, rows: any) => {
 
 const fakeDb = {
   insert: (table: unknown) => featureDb.insert(table),
-  update: (table: unknown) => featureDb.update(table),
+  update: (table: unknown) => makeTx().update(table),
   delete: (table: unknown) => featureDb.delete(table),
   execute: async () => ({ rows: [{ analytics: dbState.analytics, insights: dbState.insights }] }),
   query: {

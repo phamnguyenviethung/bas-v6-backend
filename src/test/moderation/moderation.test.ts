@@ -87,6 +87,12 @@ test('staff and admins can browse every status without changing the published-on
   await listConfessions({ moderation: {} });
   options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
   expect(options.where).toBeUndefined();
+  await listConfessions({ visitorId: 'v1' });
+  options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
+  expect(new PgDialect().sqlToQuery(options.where).sql).toContain('"hidden_from_mine_at" is null');
+  await listConfessions({ moderation: { status: 'published' } });
+  options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
+  expect(new PgDialect().sqlToQuery(options.where).sql).not.toContain('hidden_from_mine_at');
   await listConfessions({ moderation: { status: 'hidden', search: ' query%_ ' } });
   options = (db.query.confessions.findMany as any).mock.calls.at(-1)[0];
   const params = new PgDialect().sqlToQuery(options.where).params;
@@ -148,17 +154,20 @@ test('analytics validates periods and responds with the aggregate model', async 
     generatedAt: '2026-11-04T05:00:00Z',
     period: { days: 7, startDate: '2026-10-29', endDate: '2026-11-04' },
     snapshot: { total: 0, pending: 0, overdue: 0, ...zero },
-    totals: { submitted: 0, processed: 0 },
+    totals: { submitted: 0, processed: 0, withMedia: 0 },
     personal: { processed: 0, ...zero },
     daily: [],
-    pendingAge: []
+    pendingAge: [],
+    hourlySubmissions: [],
+    categories: { periodUncategorized: 0, totalUncategorized: 0, items: [] }
   };
   for (const path of [
     '/analytics',
     '/analytics?days=1',
     '/analytics?days=7',
     '/analytics?days=15',
-    '/analytics?days=30'
+    '/analytics?days=30',
+    '/analytics?days=90'
   ]) {
     const response = await call(path);
     expect(response.status).toBe(200);

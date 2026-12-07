@@ -8,17 +8,20 @@ import { confessionModule } from '@/modules/confession/confession.module';
 import { categoryModule } from '@/modules/confession-categories/category.module';
 import { faqModule } from '@/modules/faqs/faq.module';
 import { appearanceModule } from '@/modules/appearance/appearance.module';
+import { feedbackModule } from '@/modules/feedback/feedback.module';
 import { permissionsModule } from '@/modules/permissions/permissions.module';
 
 test('union is deduplicated, manage implies read, unknown grants fail closed, Super Admin bypasses role checks', () => {
-  expect(effectivePermissions(['content:manage', 'confessions:manage', 'content:manage', 'unknown'])).toEqual(
-    PERMISSION_CODES
-  );
+  expect(
+    effectivePermissions(['content:manage', 'confessions:manage', 'feedback:read', 'content:manage', 'unknown'])
+  ).toEqual(PERMISSION_CODES);
   expect(effectivePermissions([], true)).toEqual(PERMISSION_CODES);
   expect(effectivePermissions([])).toEqual([]);
   expect(isPermission('*')).toBe(false);
   expect(hasPermission({ roles: ['admin'] }, 'confessions:read')).toBe(false);
   expect(hasPermission({ permissions: ['confessions:manage'] }, 'confessions:read')).toBe(true);
+  expect(hasPermission({ permissions: ['confessions:manage', 'content:manage'] }, 'feedback:read')).toBe(false);
+  expect(hasPermission({ permissions: ['feedback:read'] }, 'feedback:read')).toBe(true);
   expect(hasRole({ isSuperAdmin: true }, ['admin'])).toBe(true);
   expect(hasRole({ roles: ['administrator'] }, ['admin'])).toBe(false);
   expect(hasRole({ roles: ['writer', 'reader'] }, ['reader'])).toBe(true);
@@ -84,6 +87,7 @@ const app = new Elysia()
   .use(categoryModule)
   .use(faqModule)
   .use(appearanceModule)
+  .use(feedbackModule)
   .use(permissionsModule);
 function call(path: string, method = 'GET', body?: unknown, permissions = '', superAdmin = false, loggedIn = true) {
   return app.handle(
@@ -137,6 +141,7 @@ test('admin role alone cannot read CFS; categories mutations and appearance requ
   expect((await call('/admin/confession-categories/post', 'DELETE', undefined, 'confessions:manage')).status).toBe(403);
   expect((await call('/admin/site-appearance', 'GET', undefined, PERMISSION_CODES.join(','))).status).toBe(403);
   expect((await call('/admin/faqs', 'GET', undefined, 'confessions:manage')).status).toBe(403);
+  expect((await call('/admin/feedback/', 'GET', undefined, 'confessions:manage,content:manage')).status).toBe(403);
 });
 test('catalogue is authenticated, static and contains implication metadata', async () => {
   expect((await call('/permissions/', 'GET', undefined, '', false, false)).status).toBe(401);

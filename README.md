@@ -49,7 +49,7 @@
 - **AI Moderation Highlights** — `POST /api/admin/confessions/:id/ai-highlight` summarizes confessions and flags sensitive/key spans via `openai/gpt-6-luna` (fallback `google/gemini-2.5-flash-lite`) into `confession_ai_highlights`.
 - **Moderation Queue, Reactions & Analytics** — Supports batch approvals, category links, pending queue insights, per-staff reactions (`PUT /api/admin/confessions/:id/reaction`), and team/personal review metrics.
 - **Staff Identity & Live RBAC** — Better Auth (`1.7.16`) with 8h HttpOnly cookies, JWT (`jwkss`), allowlisted Google OAuth login, mandatory onboarding, and per-request non-hierarchical RBAC checks across `staff_profiles`, `roles`, `role_permissions`, and `staff_roles`.
-- **Optimistic FAQs & Seasonal Appearance** — Ordered rich-text JSON FAQs (`/api/faqs`) guarded by monotonic `revision` checks (`409` on conflict), plus remote `site_appearance` (`default` / `xmas`) controlling both `confessions` and `dashboard` themes.
+- **Optimistic FAQs & Seasonal Appearance** — Ordered rich-text JSON FAQs (`/api/faqs`) guarded by monotonic `revision` checks (`409` on conflict), plus remote `site_appearance` (`default` / `xmas`) controlling both `confessions` and `dashboard` themes, with time-boxed `site_theme_schedules` overriding both defaults while they run.
 - **OpenAPI & Streamable HTTP MCP** — Live Swagger/OpenAPI spec (`/openapi`, `/openapi/json`) for frontend Orval codegen and `POST /mcp` exposing 12 tools (`get_moderation_summary`, `list_confessions`, `get_confession_detail`, `approve_confessions`, `reject_confession`, `update_confession_status`, `get_confession_history`, `get_pending_insights`, `request_ai_highlight`, `list_categories`, `update_confession_categories`, `check_auth_status`) via `cfs_pat_...`.
 
 ---

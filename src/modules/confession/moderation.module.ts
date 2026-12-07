@@ -57,11 +57,11 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     ({ query, session }) =>
       getModerationAnalytics(
         session.sub as string,
-        query.days === '1' ? 1 : query.days === '15' ? 15 : query.days === '30' ? 30 : 7
+        query.days === '1' ? 1 : query.days === '15' ? 15 : query.days === '30' ? 30 : query.days === '90' ? 90 : 7
       ),
     {
       query: t.Object({
-        days: t.Optional(t.Union([t.Literal('1'), t.Literal('7'), t.Literal('15'), t.Literal('30')]))
+        days: t.Optional(t.Union([t.Literal('1'), t.Literal('7'), t.Literal('15'), t.Literal('30'), t.Literal('90')]))
       }),
       response: moderationAnalyticsSchema,
       detail: { summary: 'Get team and personal moderation analytics', tags: ['Moderation'] }

@@ -116,6 +116,20 @@ export async function withClassifications<T extends { id: string }>(items: T[]) 
     classification: presentClassification(rows.find((task) => task.confessionId === item.id))
   }));
 }
+export function selectBestCategory<T extends { id: string }>(
+  active: T[],
+  probabilities: Record<string, number>,
+  threshold: number
+): T | null {
+  const candidates = active
+    .filter((category) => {
+      const score = probabilities[category.id];
+      return score !== undefined && score >= threshold;
+    })
+    .sort((a, b) => probabilities[b.id]! - probabilities[a.id]! || a.id.localeCompare(b.id));
+  return candidates[0] ?? null;
+}
+
 export async function applyClassification(
   job: ClassificationJob,
   probabilities: Record<string, number>,
@@ -139,11 +153,8 @@ export async function applyClassification(
           .for('share')
       : [];
     await tx.delete(links).where(eq(links.confessionId, job.confessionId));
-    const selected = active.filter((category) => probabilities[category.id]! >= threshold);
-    if (selected.length)
-      await tx
-        .insert(links)
-        .values(selected.map((category) => ({ confessionId: job.confessionId, categoryId: category.id })));
+    const best = selectBestCategory(active, probabilities, threshold);
+    if (best) await tx.insert(links).values([{ confessionId: job.confessionId, categoryId: best.id }]);
     await tx
       .update(tasks)
       .set({ status: ids.length ? 'completed' : 'skipped', probabilities, model, error: null, completedAt: new Date() })

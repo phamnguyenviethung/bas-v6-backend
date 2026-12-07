@@ -1,6 +1,6 @@
 {
   "name": "bas-v6-backend",
-  "version": "26.0.2",
+  "version": "26.1.0",
   "module": "src/main.ts",
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.16",

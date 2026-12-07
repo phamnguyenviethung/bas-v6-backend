@@ -9,6 +9,7 @@ import { Elysia } from 'elysia';
 import { categoryModule } from './modules/confession-categories/category.module';
 import { corsOrigins } from './configs/origins.config';
 import { faqModule } from './modules/faqs/faq.module';
+import { feedbackModule } from './modules/feedback/feedback.module';
 import { appearanceModule } from './modules/appearance/appearance.module';
 import { moderationModule } from './modules/confession/moderation.module';
 import { mcpModule } from './modules/mcp/mcp.module';
@@ -57,6 +58,7 @@ const app = new Elysia()
       .use(categoryModule)
       .use(appearanceModule)
       .use(faqModule)
+      .use(feedbackModule)
   );
 
 export default app;

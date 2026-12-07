@@ -12,7 +12,13 @@ export const PERMISSIONS = [
     description: 'Xem, duyệt, đổi trạng thái, gán danh mục và chạy AI cho confession.',
     includes: ['confessions:read']
   },
-  { code: 'content:manage', name: 'Quản lý nội dung', description: 'Xem và quản lý FAQs.', includes: [] }
+  { code: 'content:manage', name: 'Quản lý nội dung', description: 'Xem và quản lý FAQs.', includes: [] },
+  {
+    code: 'feedback:read',
+    name: 'Xem góp ý',
+    description: 'Xem đánh giá sao và góp ý từ người gửi confession.',
+    includes: []
+  }
 ] as const;
 export type PermissionCode = (typeof PERMISSIONS)[number]['code'];
 export const PERMISSION_CODES = PERMISSIONS.map(({ code }) => code);

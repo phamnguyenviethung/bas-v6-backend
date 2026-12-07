@@ -163,15 +163,25 @@ test('retry creates a new generation or reuses a pending generation and tolerate
   notifyClassification({ confessionId: 'c', version: 3 });
   await Bun.sleep(0);
 });
-test('AI application uses threshold, rechecks active rows, and ignores superseded tasks', async () => {
+test('AI application picks the single highest active category >= threshold with deterministic ties and ignores superseded tasks', async () => {
   selected.set(tasks, [{ status: 'processing' }]);
   selected.set(categories, [category, { ...category, id: 'b' }]);
-  await applyClassification({ confessionId: 'c', version: 2 }, { a: 0.7, b: 0.69 }, 0.7, 'luna');
+  await applyClassification({ confessionId: 'c', version: 2 }, { a: 0.72, b: 0.91 }, 0.7, 'luna');
   expect(writes.find((write) => write.table === links && write.operation === 'insert')?.values).toEqual([
-    { confessionId: 'c', categoryId: 'a' }
+    { confessionId: 'c', categoryId: 'b' }
   ]);
   expect(writes.find((write) => write.table === tasks)?.values.status).toBe('completed');
   expect(new PgDialect().sqlToQuery(writes.find((write) => write.table === tasks)!.where).params).toEqual(['c', 2]);
+  writes = [];
+  await applyClassification({ confessionId: 'c', version: 2 }, { a: 0.85, b: 0.85 }, 0.7, 'luna');
+  expect(writes.find((write) => write.table === links && write.operation === 'insert')?.values).toEqual([
+    { confessionId: 'c', categoryId: 'a' }
+  ]);
+  writes = [];
+  await applyClassification({ confessionId: 'c', version: 2 }, { a: 0.7 }, 0.7, 'luna');
+  expect(writes.find((write) => write.table === links && write.operation === 'insert')?.values).toEqual([
+    { confessionId: 'c', categoryId: 'a' }
+  ]);
   writes = [];
   await applyClassification({ confessionId: 'c', version: 2 }, { a: 0.69 }, 0.7, 'luna');
   expect(writes.some((write) => write.table === links && write.operation === 'insert')).toBe(false);

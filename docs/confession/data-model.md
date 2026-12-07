@@ -5,17 +5,18 @@ PostgreSQL). Two tables in a 1-to-many relationship: one confession has many med
 
 ## `confessions`
 
-| Column        | Type                                  | Notes                                         |
-| ------------- | ------------------------------------- | --------------------------------------------- |
-| `id`          | text PK                               | UUID (`crypto.randomUUID()`)                  |
-| `content`     | text, not null                        | Validated at least 100 chars at the API layer |
-| `status`      | text, not null, default `'published'` | `pending \| published \| hidden \| rejected`  |
-| `media_count` | integer, not null, default `0`        | **Denormalized** count of attached media      |
-| `visitor_id`  | text, nullable                        | FingerprintJS id (anonymous tracking)         |
-| `ip_hash`     | text, nullable                        | Salted SHA-256 of the client IP               |
-| `user_agent`  | text, nullable                        | Request user agent                            |
-| `created_at`  | timestamp, not null, default now      |                                               |
-| `updated_at`  | timestamp, not null, auto-updated     |                                               |
+| Column                | Type                                  | Notes                                         |
+| --------------------- | ------------------------------------- | --------------------------------------------- |
+| `id`                  | text PK                               | UUID (`crypto.randomUUID()`)                  |
+| `content`             | text, not null                        | Validated at least 100 chars at the API layer |
+| `status`              | text, not null, default `'published'` | `pending \| published \| hidden \| rejected`  |
+| `media_count`         | integer, not null, default `0`        | **Denormalized** count of attached media      |
+| `visitor_id`          | text, nullable                        | FingerprintJS id (anonymous tracking)         |
+| `ip_hash`             | text, nullable                        | Salted SHA-256 of the client IP               |
+| `user_agent`          | text, nullable                        | Request user agent                            |
+| `hidden_from_mine_at` | timestamp, nullable                   | Set when the author hides it from `GET /mine` |
+| `created_at`          | timestamp, not null, default now      |                                               |
+| `updated_at`          | timestamp, not null, auto-updated     |                                               |
 
 **Why `media_count` is denormalized:** the feed can show "has media" / a count
 badge without joining `confession_media` on every list query.

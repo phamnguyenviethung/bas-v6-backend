@@ -5,6 +5,7 @@ import { categoryModule } from '@/modules/confession-categories/category.module'
 import { confessionModule } from '@/modules/confession/confession.module';
 import { moderationModule } from '@/modules/confession/moderation.module';
 import { faqModule } from '@/modules/faqs/faq.module';
+import { feedbackModule } from '@/modules/feedback/feedback.module';
 import { permissionsModule } from '@/modules/permissions/permissions.module';
 import { rolesModule } from '@/modules/roles/roles.module';
 import { staffModule } from '@/modules/staff/staff.module';
@@ -15,11 +16,12 @@ type Persona =
   | 'cfs-read'
   | 'cfs-manage'
   | 'content'
+  | 'feedback-read'
   | 'multi-role'
   | 'admin-role-only'
   | 'super-admin'
   | 'not-onboarded';
-type Need = 'authenticated' | 'cfs-read' | 'cfs-manage' | 'content' | 'super-admin';
+type Need = 'authenticated' | 'cfs-read' | 'cfs-manage' | 'content' | 'feedback-read' | 'super-admin';
 
 const personas: Record<Persona, Record<string, string>> = {
   anonymous: {},
@@ -31,6 +33,7 @@ const personas: Record<Persona, Record<string, string>> = {
     'x-test-super-admin': 'false'
   },
   content: { 'x-test-role': 'editor', 'x-test-permissions': 'content:manage', 'x-test-super-admin': 'false' },
+  'feedback-read': { 'x-test-role': 'analyst', 'x-test-permissions': 'feedback:read', 'x-test-super-admin': 'false' },
   'multi-role': {
     'x-test-role': 'viewer,editor',
     'x-test-permissions': 'confessions:read,content:manage',
@@ -46,6 +49,7 @@ const grants: Record<Need, (persona: Persona) => boolean> = {
   'cfs-read': (p) => ['cfs-read', 'cfs-manage', 'multi-role', 'super-admin'].includes(p),
   'cfs-manage': (p) => ['cfs-manage', 'super-admin'].includes(p),
   content: (p) => ['content', 'multi-role', 'super-admin'].includes(p),
+  'feedback-read': (p) => ['feedback-read', 'super-admin'].includes(p),
   'super-admin': (p) => p === 'super-admin'
 };
 
@@ -54,6 +58,7 @@ const app = new Elysia()
   .use(confessionModule)
   .use(categoryModule)
   .use(faqModule)
+  .use(feedbackModule)
   .use(appearanceModule)
   .use(permissionsModule)
   .use(rolesModule)
@@ -80,11 +85,15 @@ const routes: [Need, string, string, unknown?][] = [
   ['cfs-manage', 'PATCH', '/confessions/post/status', { status: 'hidden' }],
   ['content', 'GET', '/admin/faqs'],
   ['content', 'PUT', '/admin/faqs', noContent],
+  ['feedback-read', 'GET', '/admin/feedback/'],
+  ['feedback-read', 'GET', '/admin/feedback/summary'],
   ['super-admin', 'POST', '/admin/confession-categories/', { name: 'x' }],
   ['super-admin', 'PATCH', '/admin/confession-categories/post', { name: 'x' }],
   ['super-admin', 'DELETE', '/admin/confession-categories/post'],
   ['super-admin', 'GET', '/admin/site-appearance'],
   ['super-admin', 'PUT', '/admin/site-appearance', { themeId: 'default', decorEnabled: false, effectsEnabled: false }],
+  ['super-admin', 'GET', '/admin/appearance/schedules'],
+  ['super-admin', 'DELETE', '/admin/appearance/schedules/s1'],
   ['super-admin', 'GET', '/roles/'],
   ['super-admin', 'POST', '/roles/', { code: 'helper', name: 'Helper', permissions: ['confessions:read'] }],
   ['super-admin', 'PATCH', '/roles/r1', { name: 'Renamed' }],
@@ -145,6 +154,7 @@ describe('permission matrix', () => {
   test('public appearance stays public next to guarded admin routes', async () => {
     expect([401, 403]).not.toContain((await call('anonymous', 'GET', '/site-appearance')).status);
     expect([401, 403]).not.toContain((await call('anonymous', 'GET', '/faqs')).status);
+    expect([401, 403]).not.toContain((await call('anonymous', 'POST', '/feedback', { rating: 5 })).status);
   });
 
   test('denied catalogue writes never reach the role service', async () => {
