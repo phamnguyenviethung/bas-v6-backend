@@ -5,8 +5,13 @@ import { users } from './auth-schema';
 export const appearanceTargets = ['confessions', 'dashboard'] as const;
 export type AppearanceTarget = (typeof appearanceTargets)[number];
 
-export const themeIds = ['default', 'xmas', 'new-year', 'tet'] as const;
+export const themeIds = ['default', 'xmas', 'new-year', 'tet', 'womens-day', 'graduation', 'summer', 'exam'] as const;
 export type ThemeId = (typeof themeIds)[number];
+// Every preset except `default` has seasonal effects.
+const effectThemeIds = themeIds.filter((id) => id !== 'default');
+const sqlList = (ids: readonly string[]) => sql.raw(`(${ids.map((id) => `'${id}'`).join(', ')})`);
+const allThemesSql = sqlList(themeIds);
+const effectThemesSql = sqlList(effectThemeIds);
 
 export const siteAppearance = pgTable(
   'site_appearance',
@@ -20,10 +25,10 @@ export const siteAppearance = pgTable(
   },
   (table) => [
     check('site_appearance_target', sql`${table.id} in ('confessions', 'dashboard')`),
-    check('site_appearance_theme', sql`${table.themeId} in ('default', 'xmas', 'new-year', 'tet')`),
+    check('site_appearance_theme', sql`${table.themeId} in ${allThemesSql}`),
     check(
       'site_appearance_effects',
-      sql`not ${table.effectsEnabled} or (${table.decorEnabled} and ${table.themeId} in ('xmas', 'new-year', 'tet'))`
+      sql`not ${table.effectsEnabled} or (${table.decorEnabled} and ${table.themeId} in ${effectThemesSql})`
     )
   ]
 );
@@ -46,10 +51,10 @@ export const siteThemeSchedules = pgTable(
   },
   (table) => [
     index('site_theme_schedules_window_idx').on(table.startsAt, table.endsAt),
-    check('site_theme_schedules_theme', sql`${table.themeId} in ('default', 'xmas', 'new-year', 'tet')`),
+    check('site_theme_schedules_theme', sql`${table.themeId} in ${allThemesSql}`),
     check(
       'site_theme_schedules_effects',
-      sql`not ${table.effectsEnabled} or (${table.decorEnabled} and ${table.themeId} in ('xmas', 'new-year', 'tet'))`
+      sql`not ${table.effectsEnabled} or (${table.decorEnabled} and ${table.themeId} in ${effectThemesSql})`
     ),
     check('site_theme_schedules_range', sql`${table.endsAt} > ${table.startsAt}`)
   ]
