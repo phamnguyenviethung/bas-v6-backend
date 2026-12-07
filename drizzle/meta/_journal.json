@@ -141,6 +141,13 @@
       "when": 1796630482186,
       "tag": "0019_green_tyrannus",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796646444413,
+      "tag": "0020_medical_black_tarantula",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,19 @@ import { users } from './auth-schema';
 export const appearanceTargets = ['confessions', 'dashboard'] as const;
 export type AppearanceTarget = (typeof appearanceTargets)[number];
 
-export const themeIds = ['default', 'xmas', 'new-year', 'tet', 'womens-day', 'graduation', 'summer', 'exam'] as const;
+export const themeIds = [
+  'default',
+  'xmas',
+  'new-year',
+  'tet',
+  'womens-day',
+  'graduation',
+  'summer',
+  'exam',
+  'back-to-school',
+  'teachers-day',
+  'vietnam'
+] as const;
 export type ThemeId = (typeof themeIds)[number];
 // Every preset except `default` has seasonal effects.
 const effectThemeIds = themeIds.filter((id) => id !== 'default');
