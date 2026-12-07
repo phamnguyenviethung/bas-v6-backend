@@ -156,10 +156,10 @@ async function main() {
           'Mình đang ôn thi học kỳ môn Toán và Vật lý, mỗi tối dành hai tiếng làm đề và ghi lại các dạng bài chưa hiểu. Có bạn nào chia sẻ cách hệ thống kiến thức và phân bổ thời gian ôn tập hiệu quả trước kỳ thi không?'
       },
       {
-        name: 'Học tập + Tình cảm',
-        expected: [study.id, love.id],
+        name: 'Tình cảm là chủ đề chính (có nhắc nhẹ lịch học)',
+        expected: [love.id],
         content:
-          'Mình đang ôn thi tốt nghiệp, môn Toán còn yếu nên muốn xin phương pháp luyện đề và kế hoạch học mỗi ngày. Đồng thời mình đã thích một bạn cùng lớp suốt một năm, rất muốn tỏ tình nhưng sợ bị từ chối. Mọi người có lời khuyên nào cho chuyện học hành và tình cảm này không?'
+          'Mình đã thích một bạn cùng lớp suốt hơn một năm nay, ngày nào đi học cũng chỉ mong được nhìn thấy bạn ấy cười và trò chuyện cùng bạn ấy sau giờ tan trường. Dạo này sắp thi nên tụi mình hay nhắn tin hỏi bài nhau, nhưng thật lòng điều làm mình bận tâm nhất vẫn là không biết bạn ấy có tình cảm gì với mình không và mình có nên tỏ tình trước khi năm học kết thúc hay không.'
       },
       {
         name: 'Không khớp category active',

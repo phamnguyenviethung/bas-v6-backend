@@ -48,17 +48,9 @@ try {
       name: 'Nguyễn Minh Anh',
       email: 'analytics-admin@example.test',
       password: 'Analytics-test-123',
+      isSuperAdmin: true,
       roleIds: ['role-admin']
     })
-  ).user;
-  const colleague = (
-    await createStaff(
-      { name: 'Trần Gia Hân', email: 'analytics-staff@example.test', password: 'Analytics-test-123' },
-      admin.id
-    )
-  ).user;
-  const incomplete = (
-    await createStaff({ name: 'Lê An', email: 'analytics-new@example.test', password: 'Analytics-test-123' }, admin.id)
   ).user;
   const onboarding = {
     name: admin.name,
@@ -71,6 +63,15 @@ try {
     avatar: { kind: 'dicebear' as const, style: 'lorelei' as const, seed: 'analytics-admin' }
   };
   await completeOnboarding(admin.id, onboarding);
+  const colleague = (
+    await createStaff(
+      { name: 'Trần Gia Hân', email: 'analytics-staff@example.test', password: 'Analytics-test-123' },
+      admin.id
+    )
+  ).user;
+  const incomplete = (
+    await createStaff({ name: 'Lê An', email: 'analytics-new@example.test', password: 'Analytics-test-123' }, admin.id)
+  ).user;
   await completeOnboarding(colleague.id, { ...onboarding, name: colleague.name, nickname: 'Gia Hân' });
   const login = async (email: string) => {
     const result = await auth.api.signInEmail({ body: { email, password: 'Analytics-test-123' }, returnHeaders: true });
@@ -88,26 +89,30 @@ try {
       })
     );
   const now = new Date('2026-11-04T05:00:00.000Z');
-  const query = async (id = admin.id, days: 1 | 7 | 15 | 30 = 7) => {
+  const query = async (id = admin.id, days: 1 | 7 | 15 | 30 | 90 = 7) => {
     const sql = new PgDialect().sqlToQuery(moderationAnalyticsQuery(id, days, now));
     return (await db.$client.query(sql.sql, sql.params)).rows[0].analytics;
   };
   let data = await query();
   check(
-    data.snapshot.total === 0 && data.daily.length === 7 && data.personal.processed === 0,
-    'Empty database returns zeroes and seven days'
+    data.snapshot.total === 0 &&
+      data.daily.length === 7 &&
+      data.personal.processed === 0 &&
+      data.hourlySubmissions.length === 24 &&
+      data.totals.withMedia === 0 &&
+      data.categories.items.length === 0,
+    'Empty database returns zeroes, seven days, and 24 hourly buckets'
   );
   check(data.period.startDate === '2026-10-29' && data.period.endDate === '2026-11-04', 'Local date range');
+  check((await query(admin.id, 90)).daily.length === 90, 'Ninety-day range is dense');
   check((await query(admin.id, 30)).daily.length === 30, 'Thirty-day range is dense');
   check((await query(admin.id, 15)).daily.length === 15, 'Fifteen-day range is dense');
   check((await query(admin.id, 1)).daily.length === 25, 'Rolling 24-hour range includes partial edge hours');
-  const add = async (id: string, created: string, status = 'pending') =>
-    db.$client.query('insert into confessions(id,content,status,created_at,updated_at) values($1,$2,$3,$4,$4)', [
-      id,
-      'Một confession dùng để kiểm tra dữ liệu. '.repeat(5),
-      status,
-      created
-    ]);
+  const add = async (id: string, created: string, status = 'pending', mediaCount = 0) =>
+    db.$client.query(
+      'insert into confessions(id,content,status,media_count,created_at,updated_at) values($1,$2,$3,$4,$5,$5)',
+      [id, 'Một confession dùng để kiểm tra dữ liệu. '.repeat(5), status, mediaCount, created]
+    );
   const decision = async (
     id: string,
     post: string,
@@ -130,18 +135,64 @@ try {
   await add('old-decision', '2026-10-01T00:00:00Z', 'published');
   await decision('old', 'old-decision', '2026-10-02T00:00:00Z');
   await decision('old-repeat', 'old-decision', '2026-11-04T01:00:00Z');
-  await add('no-history', '2026-11-04T01:00:00Z', 'published');
-  await add('fresh', '2026-11-04T04:00:00Z');
+  await add('no-history', '2026-11-04T01:00:00Z', 'published', 2);
+  await add('fresh', '2026-11-04T04:00:00Z', 'pending', 1);
   await add('six-hours', '2026-11-03T23:00:00Z');
   await add('24-hours', '2026-11-03T05:00:00Z');
   await add('over24', '2026-11-03T04:59:59Z');
   await add('three-days', '2026-11-01T05:00:00Z');
   await add('over3days', '2026-11-01T04:59:59Z');
   await add('future', '2026-11-05T00:00:00Z');
+  await db.$client.query(
+    'insert into confession_categories(id,name,is_active) values($1,$2,$3),($4,$5,$6),($7,$8,$9),($10,$11,$12)',
+    [
+      'cat-study',
+      'Học tập',
+      true,
+      'cat-love',
+      'Tình cảm',
+      true,
+      'cat-old',
+      'Chuyện cũ',
+      false,
+      'cat-dead',
+      'Ngừng chưa dùng',
+      false
+    ]
+  );
+  await db.$client.query(
+    'insert into confession_category_links(confession_id,category_id) values($1,$2),($3,$4),($5,$6),($7,$8)',
+    ['fresh', 'cat-study', 'boundary-after', 'cat-study', 'old-decision', 'cat-old', 'future', 'cat-love']
+  );
   data = await query();
   check(
     data.snapshot.total === 11 && data.snapshot.pending === 6,
     'Snapshot includes all current posts and excludes future rows'
+  );
+  check(data.totals.withMedia === 2, 'Period withMedia counts posts with attached media');
+  check(
+    data.hourlySubmissions.length === 24 &&
+      data.hourlySubmissions.reduce((sum: number, item: { count: number }) => sum + item.count, 0) ===
+        data.totals.submitted &&
+      data.hourlySubmissions.find((item: { hour: number }) => item.hour === 0)?.count === 1 &&
+      data.hourlySubmissions.find((item: { hour: number }) => item.hour === 11)?.count === 3 &&
+      data.hourlySubmissions.find((item: { hour: number }) => item.hour === 23)?.count === 1,
+    'Hourly submissions map UTC to 24 Vietnam-local buckets and reconcile totals'
+  );
+  check(
+    data.categories.items.map((item: { id: string }) => item.id).join(',') === 'cat-study,cat-old,cat-love' &&
+      !data.categories.items.some((item: { id: string }) => item.id === 'cat-dead'),
+    'Categories include unused active rows, used inactive rows, and exclude unused inactive rows'
+  );
+  const studyCat = data.categories.items.find((item: { id: string }) => item.id === 'cat-study');
+  const oldCat = data.categories.items.find((item: { id: string }) => item.id === 'cat-old');
+  check(
+    studyCat.periodCount === 2 && studyCat.totalCount === 2 && oldCat.periodCount === 0 && oldCat.totalCount === 1,
+    'Category periodCount and totalCount respect period boundaries and exclude future links'
+  );
+  check(
+    data.categories.periodUncategorized === 8 && data.categories.totalUncategorized === 8,
+    'Uncategorized counts match period and snapshot minus categorized posts'
   );
   check(data.snapshot.overdue === 3, 'Overdue means strictly over 24 hours');
   check(
@@ -181,8 +232,10 @@ try {
   const partial = (await db.$client.query(partialQuery.sql, partialQuery.params)).rows[0].analytics;
   check(partial.totals.submitted === 6, 'Partial first hour excludes records before the rolling start');
   check(
-    (await request('/analytics?days=1')).status === 200 && (await request('/analytics?days=15')).status === 200,
-    'New periods are accepted by the endpoint'
+    (await request('/analytics?days=1')).status === 200 &&
+      (await request('/analytics?days=15')).status === 200 &&
+      (await request('/analytics?days=90')).status === 200,
+    'New periods including 90 days are accepted by the endpoint'
   );
   const other = await query(colleague.id);
   check(
@@ -194,6 +247,18 @@ try {
   check((await request('/analytics?days=3')).status === 422, 'Unsupported periods rejected');
   check((await request('/analytics', '')).status === 401, 'Anonymous analytics denied');
   check((await request('/analytics', await login(incomplete.email))).status === 403, 'Incomplete onboarding denied');
+  const localMidnight = new Date('2026-11-03T17:00:00Z');
+  const midnightQuery = new PgDialect().sqlToQuery(moderationAnalyticsQuery(admin.id, 7, localMidnight));
+  const midnight = (await db.$client.query(midnightQuery.sql, midnightQuery.params)).rows[0].analytics;
+  check(
+    midnight.period.endDate === '2026-11-04' && midnight.daily.at(-1).submitted === 1,
+    'Exact local midnight includes the first submission of the new day'
+  );
+  const recentAt = new Date(Date.now() - 60_000).toISOString();
+  await add('live-http-admin', recentAt, 'published');
+  await decision('live-h-admin', 'live-http-admin', recentAt, 'published', admin.id);
+  await add('live-http-colleague', recentAt, 'rejected');
+  await decision('live-h-colleague', 'live-http-colleague', recentAt, 'rejected', colleague.id);
   const response = await request('/analytics');
   check(
     ((await response.json()) as { personal: { processed: number } }).personal.processed === 1,
@@ -205,13 +270,7 @@ try {
     scoped.personal.published === 1 && scoped.personal.rejected === 0,
     'Query parameters cannot select another reviewer'
   );
-  const localMidnight = new Date('2026-11-03T17:00:00Z');
-  const midnightQuery = new PgDialect().sqlToQuery(moderationAnalyticsQuery(admin.id, 7, localMidnight));
-  const midnight = (await db.$client.query(midnightQuery.sql, midnightQuery.params)).rows[0].analytics;
-  check(
-    midnight.period.endDate === '2026-11-04' && midnight.daily.at(-1).submitted === 1,
-    'Exact local midnight includes the first submission of the new day'
-  );
+  await db.$client.query("delete from confessions where id in ('live-http-admin', 'live-http-colleague')");
   check(avatarStyleIds.length === 61, 'Backend exposes every installed avatar style');
   for (const style of avatarStyleIds) {
     const result = await app.handle(
@@ -236,11 +295,17 @@ try {
       [offset]
     );
     // Seed a two-week chart without changing first-resolution test assertions above.
+    const uiCats = ['cat-study', 'cat-love', 'cat-old'];
     for (let day = 0; day < 14; day++)
       for (let index = 0; index < 3 + (day % 6); index++) {
-        const created = new Date(Date.now() - day * 86400000 - index * 3600000).toISOString();
+        const created = new Date(Date.now() - day * 86400000 - ((index * 5) % 24) * 3600000).toISOString();
         const id = `ui-${day}-${index}`;
-        await add(id, created, index % 4 === 0 ? 'pending' : 'published');
+        await add(id, created, index % 4 === 0 ? 'pending' : 'published', index % 3 === 0 ? 1 : 0);
+        if (index % 5 !== 0)
+          await db.$client.query('insert into confession_category_links(confession_id,category_id) values($1,$2)', [
+            id,
+            uiCats[(day + index) % uiCats.length]
+          ]);
         if (index % 4 !== 0)
           await decision(
             `h-${id}`,

@@ -139,7 +139,10 @@ try {
   };
   runtime = startClassificationRuntime({ classify });
   await until(async () => (await task(created.id)).status === 'completed', 'initial job');
-  check((await linked(created.id)).length === 2, 'Multi-label assignment includes threshold boundary');
+  check(
+    (await linked(created.id)).join() === b.id,
+    'Single-label assignment picks highest active category above threshold'
+  );
   check((await task(created.id)).model === 'typesafe/jev-1.14', 'Actual fallback model recorded');
   check(
     (await db.select().from(confessions).where(eq(confessions.id, created.id)))[0]?.status === 'pending',

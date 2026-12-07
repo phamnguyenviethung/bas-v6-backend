@@ -154,17 +154,20 @@ test('analytics validates periods and responds with the aggregate model', async 
     generatedAt: '2026-11-04T05:00:00Z',
     period: { days: 7, startDate: '2026-10-29', endDate: '2026-11-04' },
     snapshot: { total: 0, pending: 0, overdue: 0, ...zero },
-    totals: { submitted: 0, processed: 0 },
+    totals: { submitted: 0, processed: 0, withMedia: 0 },
     personal: { processed: 0, ...zero },
     daily: [],
-    pendingAge: []
+    pendingAge: [],
+    hourlySubmissions: [],
+    categories: { periodUncategorized: 0, totalUncategorized: 0, items: [] }
   };
   for (const path of [
     '/analytics',
     '/analytics?days=1',
     '/analytics?days=7',
     '/analytics?days=15',
-    '/analytics?days=30'
+    '/analytics?days=30',
+    '/analytics?days=90'
   ]) {
     const response = await call(path);
     expect(response.status).toBe(200);

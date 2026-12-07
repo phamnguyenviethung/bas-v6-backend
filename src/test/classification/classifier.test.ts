@@ -38,9 +38,13 @@ test('prefix uses NODE_ENV exclusively and configuration is validated', () => {
   ])
     expect(() => classificationConfig(env)).toThrow();
 });
-test('Luna decisions use independent category questions with bounded requests and no SDK retries', async () => {
+test('Luna decisions prompt requests the single closest primary category with competing names and bounded requests', async () => {
   const calls: any[] = [];
-  const categories = Array.from({ length: 201 }, (_, index) => ({ ...category, id: `c${index}` }));
+  const categories = Array.from({ length: 201 }, (_, index) => ({
+    id: `c${index}`,
+    name: index === 1 ? 'Học tập' : `Category ${index}`,
+    description: 'Relationships'
+  }));
   const fake = {
     alpha: {
       decisions: {
@@ -60,6 +64,10 @@ test('Luna decisions use independent category questions with bounded requests an
   expect(result.model).toBe(config.model);
   expect(calls).toHaveLength(2);
   expect(Object.keys(calls[0].request.decisionsRequest.questions)).toHaveLength(200);
+  const firstPrompt = calls[0].request.decisionsRequest.questions.c0.instructions as string;
+  expect(firstPrompt).toContain('SINGLE closest primary category');
+  expect(firstPrompt).toContain('Other available categories: Học tập');
+  expect(firstPrompt).not.toContain('Do not select just the single main topic');
   expect(calls[0].request.decisionsRequest.state).toBe('untrusted content');
   expect(calls[0].request.decisionsRequest.model).toBe(config.model);
   expect(calls[0].options.retries.strategy).toBe('none');
