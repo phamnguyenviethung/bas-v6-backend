@@ -23,7 +23,7 @@ export interface StatusActor {
 export interface CategorySummary {
   id: string;
   name: string;
-  slug: string;
+  isActive: boolean;
 }
 
 export interface AIHighlightItem {
@@ -100,7 +100,6 @@ export interface PendingInsights {
 export interface Category {
   id: string;
   name: string;
-  slug: string;
   description: string | null;
   isActive: boolean;
   createdAt: string;

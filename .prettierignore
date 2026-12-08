@@ -5,6 +5,7 @@ package.json
 drizzle/
 .claude/
 .cursor/
+.impeccable/
 src/assets/
 .txt
 .md

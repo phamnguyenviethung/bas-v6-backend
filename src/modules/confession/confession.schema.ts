@@ -33,6 +33,7 @@ export const confessionSchema = t.Object({
   status: t.Enum(statusValues),
   statusAppliedAt: t.Nullable(t.Date()),
   statusAppliedBy: statusActorSchema,
+  statusReason: t.Nullable(t.String()),
   mediaCount: t.Number(),
   visitorId: t.Nullable(t.String()),
   ipHash: t.Nullable(t.String()),

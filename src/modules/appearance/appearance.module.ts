@@ -1,6 +1,7 @@
 import { StaffError } from '../staff/staff.rules';
 import { Elysia, status, t } from 'elysia';
 import { superAdmin } from '@/lib/auth-guard';
+import { themeIds } from '@/lib/db/schema/appearance-schema';
 import { AppearanceError, publicAppearance, SCHEDULE_LABEL_MAX, validAppearance } from './appearance.rules';
 import {
   createSchedule,
@@ -12,7 +13,7 @@ import {
   updateSchedule
 } from './appearance.service';
 const fields = {
-  themeId: t.Union([t.Literal('default'), t.Literal('xmas'), t.Literal('new-year'), t.Literal('tet')]),
+  themeId: t.UnionEnum(themeIds),
   decorEnabled: t.Boolean(),
   effectsEnabled: t.Boolean()
 };
