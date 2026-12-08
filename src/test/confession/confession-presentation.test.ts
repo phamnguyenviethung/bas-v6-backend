@@ -26,6 +26,15 @@ test('current status uses audit time and live nickname without exposing the raw 
   expect(presentConfessionStatus(renamed).statusAppliedBy.nickname).toBe('Nắng');
   expect(presentHistoryActor(entry)).not.toHaveProperty('staff');
 });
+test('current status exposes the reason of the change that applied it, never a stale one', () => {
+  const rejected = { ...entry, toStatus: 'rejected' as const, reason: '  Spam  ' };
+  expect(presentConfessionStatus({ status: 'rejected', statusHistory: [rejected] }).statusReason).toBe('Spam');
+  expect(
+    presentConfessionStatus({ status: 'rejected', statusHistory: [{ ...rejected, reason: '  ' }] }).statusReason
+  ).toBeNull();
+  expect(presentConfessionStatus({ status: 'published', statusHistory: [rejected] }).statusReason).toBeNull();
+  expect(presentConfessionStatus({ status: 'rejected' }).statusReason).toBeNull();
+});
 test('creation, missing history, mismatched history and deleted staff have truthful fallbacks', () => {
   expect(statusActor({ ...entry, fromStatus: null, changedBy: null })).toEqual({ kind: 'system', nickname: null });
   expect(statusActor({ ...entry, staff: null })).toEqual({ kind: 'staff', nickname: null });

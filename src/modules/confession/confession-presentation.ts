@@ -5,6 +5,7 @@ type HistoryActor = {
   fromStatus: ConfessionStatus | null;
   toStatus: ConfessionStatus;
   changedBy: string | null;
+  reason?: string | null;
   createdAt: Date;
   staff?: { nickname: string | null } | null;
 };
@@ -30,7 +31,9 @@ export function presentConfessionStatus<T extends { status: ConfessionStatus; st
       isActive: category.isActive
     })),
     statusAppliedAt: applied?.createdAt ?? null,
-    statusAppliedBy: statusActor(applied)
+    statusAppliedBy: statusActor(applied),
+    /** Staff note of the change that set the current status (e.g. reject reason). Dashboard only. */
+    statusReason: applied?.reason?.trim() || null
   };
 }
 
