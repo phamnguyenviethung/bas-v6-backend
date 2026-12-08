@@ -52,7 +52,7 @@ export function generateStaffMcpKey(): string {
   return `cfs_pat_${entropy}`;
 }
 
-export async function getStaff(id: string, executor: Executor = db) {
+export async function getStaff(id: string, executor: Executor = db, ensureMcpKey = true) {
   let [person] = await executor
     .select(identityColumns)
     .from(users)
@@ -60,7 +60,7 @@ export async function getStaff(id: string, executor: Executor = db) {
     .where(eq(users.id, id));
   if (!person) throw new StaffError(404, 'Staff member not found');
 
-  if (!person.profile.mcpApiKey) {
+  if (ensureMcpKey && !person.profile.mcpApiKey) {
     const newKey = generateStaffMcpKey();
     await executor.update(staffProfiles).set({ mcpApiKey: newKey }).where(eq(staffProfiles.userId, id));
     person = {

@@ -7,6 +7,11 @@ import { staffProfiles } from '../src/lib/db/schema/staff-schema';
 import { users } from '../src/lib/db/schema/auth-schema';
 import { eq } from 'drizzle-orm';
 
+function fail(message: string): never {
+  console.error(`[BAS Dashboard MCP] ${message}`);
+  process.exit(1);
+}
+
 async function main() {
   const apiKey = process.env.MCP_API_KEY;
   let userId: string | null = null;
@@ -17,14 +22,14 @@ async function main() {
       .from(staffProfiles)
       .where(eq(staffProfiles.mcpApiKey, apiKey));
     userId = staff?.userId ?? null;
+    if (!userId) fail('MCP_API_KEY does not match any staff account');
   }
 
-  if (!userId) {
-    const email = process.env.BAS_ADMIN_EMAIL;
-    if (email) {
-      const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-      userId = u?.id ?? null;
-    }
+  const email = process.env.BAS_ADMIN_EMAIL;
+  if (!userId && email) {
+    const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+    userId = u?.id ?? null;
+    if (!userId) fail(`BAS_ADMIN_EMAIL ${email} does not match any account`);
   }
 
   if (!userId) {
@@ -43,6 +48,7 @@ async function main() {
     process.exit(1);
   }
 
+  console.error(`[BAS Dashboard MCP] Acting as ${userId}${session.isSuperAdmin ? ' (Super Admin)' : ''}`);
   const server = createMcpServer(session);
   const transport = new StdioServerTransport();
   await server.connect(transport);
