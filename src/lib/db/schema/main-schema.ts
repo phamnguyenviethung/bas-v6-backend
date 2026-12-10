@@ -15,6 +15,7 @@ import { sql } from 'drizzle-orm';
 import { users } from './auth-schema';
 import { staffProfiles } from './staff-schema';
 import { CONFESSION_REACTIONS, type ConfessionReaction } from '../../../modules/confession/confession.constants';
+import type { CategoryStyle } from '../../../modules/confession-categories/category.constants';
 
 /** Confession lifecycle. Stored as text to mirror auth-schema's `role` column. */
 export type ConfessionStatus = 'pending' | 'published' | 'hidden' | 'rejected';
@@ -163,6 +164,9 @@ export const confessionCategories = pgTable(
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     description: text('description'),
+    icon: text('icon'),
+    color: text('color'),
+    style: text('style').$type<CategoryStyle>(),
     isActive: boolean('is_active').default(true).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at')

@@ -1,3 +1,5 @@
+import type { CategoryStyle } from '../confession-categories/category.constants';
+
 export type ConfessionStatus = 'pending' | 'published' | 'hidden' | 'rejected';
 
 export interface ConfessionMedia {
@@ -24,6 +26,9 @@ export interface CategorySummary {
   id: string;
   name: string;
   isActive: boolean;
+  icon: string | null;
+  color: string | null;
+  style: CategoryStyle | null;
 }
 
 export interface AIHighlightItem {
@@ -101,6 +106,9 @@ export interface Category {
   id: string;
   name: string;
   description: string | null;
+  icon: string | null;
+  color: string | null;
+  style: CategoryStyle | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

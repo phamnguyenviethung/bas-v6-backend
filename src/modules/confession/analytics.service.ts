@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { t } from 'elysia';
 import db from '@/lib/db/orm';
+import { categoryStyleSchema } from '../confession-categories/category.schema';
 
 const outcomes = { published: t.Number(), hidden: t.Number(), rejected: t.Number() };
 export const moderationAnalyticsSchema = t.Object({
@@ -33,6 +34,9 @@ export const moderationAnalyticsSchema = t.Object({
         id: t.String(),
         name: t.String(),
         isActive: t.Boolean(),
+        icon: t.Nullable(t.String()),
+        color: t.Nullable(t.String()),
+        style: t.Nullable(categoryStyleSchema),
         periodCount: t.Number(),
         totalCount: t.Number()
       })
@@ -93,7 +97,7 @@ export function moderationAnalyticsQuery(userId: string, days: AnalyticsPeriod, 
       join all_confessions c on c.id = l.confession_id
       group by 1
     ), category_items as (
-      select cat.id, cat.name, cat.is_active,
+      select cat.id, cat.name, cat.is_active, cat.icon, cat.color, cat.style,
         coalesce(cp.amount, 0)::int as period_count,
         coalesce(ct.amount, 0)::int as total_count
       from confession_categories cat
@@ -164,6 +168,9 @@ export function moderationAnalyticsQuery(userId: string, days: AnalyticsPeriod, 
               'id', ci.id,
               'name', ci.name,
               'isActive', ci.is_active,
+              'icon', ci.icon,
+              'color', ci.color,
+              'style', ci.style,
               'periodCount', ci.period_count,
               'totalCount', ci.total_count
             ) order by ci.period_count desc, ci.total_count desc, ci.name asc

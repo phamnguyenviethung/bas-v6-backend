@@ -1,6 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { PERMISSION_CODES, type PermissionCode } from '@/lib/access-control';
+import {
+  CATEGORY_COLOR_PATTERN,
+  CATEGORY_ICON_MAX_LENGTH,
+  CATEGORY_ICON_PATTERN,
+  CATEGORY_STYLES
+} from '../confession-categories/category.constants';
 import type { McpApi } from './mcp.api';
 import { ADDITIVE, DESTRUCTIVE, formatDate, McpInputError, READ_ONLY, toolRegistrar } from './mcp.tool-helpers';
 
@@ -47,6 +53,14 @@ export function registerAdminTools(server: McpServer, client: McpApi): void {
       input: {
         name: z.string().min(1).max(200).describe('Tên danh mục (duy nhất)'),
         description: z.string().max(2000).optional().describe('Mô tả, giúp AI phân loại chính xác hơn'),
+        icon: z
+          .string()
+          .regex(CATEGORY_ICON_PATTERN)
+          .max(CATEGORY_ICON_MAX_LENGTH)
+          .optional()
+          .describe('Tên biểu tượng (ví dụ: heart, school)'),
+        color: z.string().regex(CATEGORY_COLOR_PATTERN).optional().describe('Mã màu hex (ví dụ: #e11d48)'),
+        style: z.enum(CATEGORY_STYLES).optional().describe('Kiểu hiển thị badge'),
         isActive: z.boolean().optional().default(true).describe('Có đang sử dụng hay không')
       },
       annotations: ADDITIVE,
@@ -61,11 +75,25 @@ export function registerAdminTools(server: McpServer, client: McpApi): void {
   add(
     'update_category',
     {
-      description: `${SA}Sửa tên, mô tả hoặc bật/tắt (isActive) một danh mục confession.`,
+      description: `${SA}Sửa tên, mô tả, giao diện hoặc bật/tắt (isActive) một danh mục confession.`,
       input: {
         id: z.string().describe('ID danh mục'),
         name: z.string().min(1).max(200).optional().describe('Tên mới'),
         description: z.string().max(2000).nullable().optional().describe('Mô tả mới; null để xóa mô tả'),
+        icon: z
+          .string()
+          .regex(CATEGORY_ICON_PATTERN)
+          .max(CATEGORY_ICON_MAX_LENGTH)
+          .nullable()
+          .optional()
+          .describe('Tên biểu tượng mới; null để về mặc định'),
+        color: z
+          .string()
+          .regex(CATEGORY_COLOR_PATTERN)
+          .nullable()
+          .optional()
+          .describe('Mã màu hex mới; null để về mặc định'),
+        style: z.enum(CATEGORY_STYLES).nullable().optional().describe('Kiểu hiển thị mới; null để về mặc định'),
         isActive: z.boolean().optional().describe('false = ngừng sử dụng danh mục')
       },
       annotations: DESTRUCTIVE,

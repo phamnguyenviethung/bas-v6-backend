@@ -1,4 +1,5 @@
 import type { ConfessionStatus } from '@/lib/db/schema/main-schema';
+import type { CategoryStyle } from '../confession-categories/category.constants';
 
 export type StatusActor = { kind: 'staff' | 'system' | 'unknown'; nickname: string | null };
 type HistoryActor = {
@@ -18,7 +19,18 @@ export function statusActor(entry?: HistoryActor): StatusActor {
 
 /** Do not expose internal audit rows, actor IDs or staff profiles to the public app. */
 export function presentConfessionStatus<T extends { status: ConfessionStatus; statusHistory?: HistoryActor[] }>(
-  row: T & { categoryLinks?: { category: { id: string; name: string; isActive: boolean } }[] }
+  row: T & {
+    categoryLinks?: {
+      category: {
+        id: string;
+        name: string;
+        isActive: boolean;
+        icon?: string | null;
+        color?: string | null;
+        style?: CategoryStyle | null;
+      };
+    }[];
+  }
 ) {
   const { statusHistory, categoryLinks, ...confession } = row;
   const latest = statusHistory?.[0];
@@ -28,7 +40,10 @@ export function presentConfessionStatus<T extends { status: ConfessionStatus; st
     categories: (categoryLinks ?? []).map(({ category }) => ({
       id: category.id,
       name: category.name,
-      isActive: category.isActive
+      isActive: category.isActive,
+      icon: category.icon ?? null,
+      color: category.color ?? null,
+      style: category.style ?? null
     })),
     statusAppliedAt: applied?.createdAt ?? null,
     statusAppliedBy: statusActor(applied),

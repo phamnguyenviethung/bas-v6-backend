@@ -1,11 +1,15 @@
 import { Elysia, status, t } from 'elysia';
 import { permitted } from '@/lib/auth-guard';
 import { superAdminDenied } from '@/lib/access-guards';
-import { CategoryError, categorySchema } from './category.schema';
+import { CATEGORY_ICON_MAX_LENGTH } from './category.constants';
+import { CategoryError, categorySchema, categoryStyleSchema } from './category.schema';
 import { deleteCategory, listCategories, saveCategory } from './category.service';
 const fields = {
   name: t.String({ minLength: 1, maxLength: 200 }),
   description: t.Optional(t.Nullable(t.String({ maxLength: 2000 }))),
+  icon: t.Optional(t.Nullable(t.String({ maxLength: CATEGORY_ICON_MAX_LENGTH }))),
+  color: t.Optional(t.Nullable(t.String({ maxLength: 7 }))),
+  style: t.Optional(t.Nullable(categoryStyleSchema)),
   isActive: t.Optional(t.Boolean())
 };
 export const categoryModule = new Elysia({

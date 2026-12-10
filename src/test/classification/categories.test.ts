@@ -21,7 +21,17 @@ import {
 } from '@/modules/confession-categories/classification.service';
 import { presentConfessionStatus } from '@/modules/confession/confession-presentation';
 const now = new Date();
-const category = { id: 'a', name: 'Tình cảm', description: null, isActive: true, createdAt: now, updatedAt: now };
+const category = {
+  id: 'a',
+  name: 'Tình cảm',
+  description: null,
+  icon: null,
+  color: null,
+  style: null,
+  isActive: true,
+  createdAt: now,
+  updatedAt: now
+};
 let selected = new Map<unknown, any[]>();
 let returned: any[];
 let mutationError: unknown;
@@ -111,11 +121,21 @@ test('category API reads allow staff but writes require admin, anonymous request
 });
 test('category CRUD uses typed routes, validation, case-insensitive conflict and restricted deletion errors', async () => {
   expect((await call('GET', '/?isActive=true&search=Tình')).status).toBe(200);
-  expect((await call('POST', '/', { name: 'Tình cảm' })).status).toBe(201);
-  expect((await call('PATCH', '/a', { isActive: false })).status).toBe(200);
+  expect(
+    (await call('POST', '/', { name: 'Tình cảm', icon: 'heart', color: '#E11D48', style: 'gradient' })).status
+  ).toBe(201);
+  expect(writes.at(-1)?.values).toMatchObject({ icon: 'heart', color: '#e11d48', style: 'gradient' });
+  expect((await call('PATCH', '/a', { isActive: false, icon: null, color: '', style: null })).status).toBe(200);
+  expect(writes.at(-1)?.values).toMatchObject({ isActive: false, icon: null, color: null, style: null });
   expect((await call('DELETE', '/a')).status).toBe(200);
   expect((await call('PATCH', '/a', {})).status).toBe(422);
   expect((await call('POST', '/', { name: ' ' })).status).toBe(422);
+  expect((await call('POST', '/', { name: 'Bad color', color: 'red' })).status).toBe(422);
+  expect((await call('POST', '/', { name: 'Bad icon', icon: 'Icon Heart!' })).status).toBe(422);
+  expect((await call('POST', '/', { name: 'Bad style', style: 'neon' })).status).toBe(422);
+  await expect(saveCategory(undefined, { name: 'Bad style', style: 'neon' as any })).rejects.toMatchObject({
+    status: 422
+  });
   mutationError = { cause: { code: '23505' } };
   expect((await call('POST', '/', { name: 'test' })).status).toBe(409);
   mutationError = { code: '23503' };
@@ -201,9 +221,13 @@ test('category and task presentation exposes summaries and safe classification m
   const row = presentConfessionStatus({
     id: 'c',
     status: 'pending',
-    categoryLinks: [{ category: { ...category, description: 'private AI prompt' } }]
+    categoryLinks: [
+      { category: { ...category, icon: 'heart', color: '#e11d48', style: 'soft', description: 'private AI prompt' } }
+    ]
   });
-  expect(row.categories).toEqual([{ id: 'a', name: category.name, isActive: true }]);
+  expect(row.categories).toEqual([
+    { id: 'a', name: category.name, isActive: true, icon: 'heart', color: '#e11d48', style: 'soft' }
+  ]);
   expect(row).not.toHaveProperty('categoryLinks');
   expect(presentClassification().status).toBe('unclassified');
   expect(presentClassification({ status: 'manual' } as any).source).toBe('manual');
