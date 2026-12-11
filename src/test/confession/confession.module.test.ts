@@ -3,7 +3,7 @@ import { Elysia } from 'elysia';
 import openapi from '@elysia/openapi';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { CONTENT_MIN } from '@/modules/confession/confession.constants';
-import { apiDeleteResources, dbState, cloudinaryState, resetAllMocks, makeResource } from './_mocks';
+import { apiDeleteResources, dbState, cloudinaryState, loggerMock, resetAllMocks, makeResource } from './_mocks';
 
 beforeEach(() => {
   resetAllMocks();
@@ -258,6 +258,7 @@ describe('POST /mine/:id/hide (public, by fingerprint)', () => {
     expect(res.status).toBe(204);
     expect(dbState.updatedConfession).toHaveProperty('hiddenFromMineAt');
     expect(dbState.updateWhere).not.toBeNull();
+    expect(loggerMock.info).toHaveBeenCalledWith('cfs.user.hide id=%s visitor=%s', 'c1', 'v1');
   });
 
   test('204 with the x-visitor-id header', async () => {
@@ -296,6 +297,7 @@ describe('POST /mine/:id/cancel (public, by fingerprint)', () => {
         reason: 'Người gửi không muốn đăng'
       })
     ]);
+    expect(loggerMock.info).toHaveBeenCalledWith('cfs.user.cancel id=%s visitor=%s', 'c1', 'v1');
   });
 
   test('404 when the confession does not belong to the visitor', async () => {

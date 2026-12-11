@@ -1,5 +1,6 @@
 import { OpenRouter } from '@openrouter/sdk';
 import type { ClassificationConfig } from '@/configs/classification.config';
+import logger from '@/configs/logger.config';
 export interface ClassificationCategory {
   id: string;
   name: string;
@@ -30,7 +31,8 @@ export async function classifyContent(
   content: string,
   categories: ClassificationCategory[],
   config: ClassificationConfig,
-  client: DecisionClient = new OpenRouter({ apiKey: config.apiKey, appTitle: 'BAS Confessions' })
+  client: DecisionClient = new OpenRouter({ apiKey: config.apiKey, appTitle: 'BAS Confessions' }),
+  meta?: { confessionId?: string; version?: number }
 ): Promise<ClassificationResult> {
   if (!config.apiKey) throw Object.assign(new Error('Missing OpenRouter credentials'), { statusCode: 401 });
   try {
@@ -43,6 +45,14 @@ export async function classifyContent(
       !(status === 403 || status === 404 || isRetryableClassificationError(error))
     )
       throw error;
+    logger.warn(
+      'cfs.classify.fallback id=%s v=%s from=%s to=%s status=%s',
+      meta?.confessionId ?? '-',
+      meta?.version ?? '-',
+      config.model,
+      config.fallbackModel,
+      status ?? 'err'
+    );
     // Retry the entire classification so chunks never mix probabilities from different models.
     return classifyWithModel(content, categories, config, config.fallbackModel, client);
   }

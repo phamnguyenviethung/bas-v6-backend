@@ -6,7 +6,7 @@ import { moderationModule } from '@/modules/confession/moderation.module';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { getModerationSummary, listConfessions } from '@/modules/confession/confession.service';
 import { pendingInsightsQuery } from '@/modules/confession/pending-insights.service';
-import { dbState, resetDbState } from '../setup';
+import { dbState, loggerMock, resetDbState } from '../setup';
 const row = () => ({
   id: 'c1',
   content: 'Test confession '.repeat(10),
@@ -30,7 +30,10 @@ const call = (path: string, method = 'GET', body?: unknown, role: string | null 
       body: body ? JSON.stringify(body) : undefined
     })
   );
-beforeEach(resetDbState);
+beforeEach(() => {
+  resetDbState();
+  loggerMock.info.mockClear();
+});
 test('all moderation routes reject anonymous visitors and non-staff accounts', async () => {
   for (const role of [null, 'user'])
     for (const [path, method, body] of [
@@ -62,6 +65,7 @@ test('batch approval updates only pending rows and records one transition for ev
       toStatus: 'published',
       changedBy: 'test-user'
     });
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.mod.approve count=%s ids=%s by=%s', 2, 'c1,c2', 'test-user');
 });
 test('invalid batches cannot write and stale selections are rejected before audit insertion', async () => {
   for (const ids of [[], ['c1', 'c1'], [''], Array.from({ length: 21 }, (_, i) => `c${i}`)])

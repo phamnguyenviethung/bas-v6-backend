@@ -9,7 +9,7 @@ import {
   type Fingerprint
 } from '@/modules/confession/confession.tracking';
 import { RATE_LIMIT } from '@/modules/confession/confession.constants';
-import { dbState, resetAllMocks } from './_mocks';
+import { dbState, loggerMock, resetAllMocks } from './_mocks';
 
 beforeEach(resetAllMocks);
 
@@ -86,6 +86,7 @@ describe('assertWithinRateLimit', () => {
   test('throws RateLimitError at the cap', async () => {
     dbState.selectRows = [{ count: RATE_LIMIT.max }];
     await expect(assertWithinRateLimit(withVisitor)).rejects.toBeInstanceOf(RateLimitError);
+    expect(loggerMock.info).toHaveBeenCalledWith('cfs.submit.rate_limited visitor=%s count=%s', 'v1', RATE_LIMIT.max);
   });
 
   test('RateLimitError carries the window as retryAfterMs', () => {

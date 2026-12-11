@@ -175,7 +175,7 @@ export function createMcpApi(session: ResolvedSession) {
 
     async updateConfessionCategories(id: string, categoryIds: string[]): Promise<{ success: boolean }> {
       require('confessions:manage');
-      return replaceCategories(id, categoryIds);
+      return replaceCategories(id, categoryIds, userId);
     },
 
     async getStaffMe(): Promise<StaffMe> {
@@ -185,7 +185,7 @@ export function createMcpApi(session: ResolvedSession) {
 
     async retryClassification(id: string) {
       require('confessions:manage');
-      return retryClassification(id);
+      return retryClassification(id, userId);
     },
 
     async getModerationAnalytics(days: AnalyticsPeriod) {

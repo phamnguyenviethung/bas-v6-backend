@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { setFeatureDb, resetDbState } from '../setup';
+import { loggerMock, setFeatureDb, resetDbState } from '../setup';
 import {
   confessionCategories as categories,
   confessionCategoryLinks as links,
@@ -75,6 +75,7 @@ function mutate(operation: string, table: unknown) {
 }
 beforeEach(() => {
   resetDbState();
+  loggerMock.info.mockClear();
   selected = new Map<unknown, any[]>([
     [confessions, [{ id: 'c' }]],
     [categories, [category]],
@@ -192,6 +193,13 @@ test('AI application picks the single highest active category >= threshold with 
   ]);
   expect(writes.find((write) => write.table === tasks)?.values.status).toBe('completed');
   expect(new PgDialect().sqlToQuery(writes.find((write) => write.table === tasks)!.where).params).toEqual(['c', 2]);
+  expect(loggerMock.info).toHaveBeenCalledWith(
+    'cfs.classify.done id=%s v=%s category=%s model=%s',
+    'c',
+    2,
+    'Tình cảm(0.91)',
+    'luna'
+  );
   writes = [];
   await applyClassification({ confessionId: 'c', version: 2 }, { a: 0.85, b: 0.85 }, 0.7, 'luna');
   expect(writes.find((write) => write.table === links && write.operation === 'insert')?.values).toEqual([
@@ -209,10 +217,12 @@ test('AI application picks the single highest active category >= threshold with 
   writes = [];
   await applyClassification({ confessionId: 'c', version: 2 }, {}, 0.7, 'luna');
   expect(writes.find((write) => write.table === tasks)?.values.status).toBe('skipped');
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.classify.skipped id=%s v=%s reason=no_active_categories', 'c', 2);
   writes = [];
   selected.set(tasks, [{ status: 'manual' }]);
   await applyClassification({ confessionId: 'c', version: 1 }, { a: 1 }, 0.7, 'luna');
   expect(writes).toHaveLength(0);
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.classify.ignored id=%s v=%s reason=stale', 'c', 1);
   selected.set(tasks, []);
   await applyClassification({ confessionId: 'c', version: 1 }, { a: 1 }, 0.7, 'luna');
   expect(writes).toHaveLength(0);
@@ -250,8 +260,10 @@ test('moderation category and classification APIs enforce staff access and forwa
     );
   }
   expect((await request('/categories', 'PUT', { categoryIds: ['a'] })).status).toBe(200);
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.mod.categories id=%s categories=%s by=%s', 'c', 'a', 'test-user');
   returned = [{ version: 2 }];
   expect((await request('/classification/retry', 'POST')).status).toBe(202);
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.mod.classify_retry id=%s v=%s by=%s', 'c', 2, 'test-user');
   for (const role of [null, 'user']) {
     expect((await request('/categories', 'PUT', { categoryIds: [] }, role)).status).toBe(role ? 403 : 401);
     expect((await request('/classification/retry', 'POST', undefined, role)).status).toBe(role ? 403 : 401);
