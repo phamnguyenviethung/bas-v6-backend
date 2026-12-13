@@ -38,15 +38,9 @@ export const getRequestSession = (request: Request) => {
         const authHeader = incoming.headers.get('authorization');
         if (authHeader?.startsWith('Bearer ')) {
           const token = authHeader.slice(7).trim();
-          if (token.startsWith('cfs_pat_')) {
-            const db = (await import('./db/orm')).default;
-            const { staffProfiles } = await import('./db/schema/staff-schema');
-            const { eq } = await import('drizzle-orm');
-            const [staff] = await db
-              .select({ userId: staffProfiles.userId })
-              .from(staffProfiles)
-              .where(eq(staffProfiles.mcpApiKey, token));
-            return staff?.userId ? { sub: staff.userId } : null;
+          if (token.startsWith('bas_oat_')) {
+            const { resolveOAuthAccessToken } = await import('@/modules/mcp-oauth/mcp-oauth.service');
+            return resolveOAuthAccessToken(token);
           }
         }
         const jwt = await getSessionFromBearer(incoming);

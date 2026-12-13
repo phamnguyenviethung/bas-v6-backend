@@ -30,21 +30,19 @@ const text = (result: Awaited<ReturnType<Client['callTool']>>) =>
 
 beforeEach(resetDbState);
 
-test('rejects anonymous requests and accounts that have not finished onboarding', async () => {
+test('rejects anonymous requests with OAuth WWW-Authenticate challenge and blocks incomplete onboarding', async () => {
   const post = (headers: Record<string, string>) =>
     app.handle(new Request('http://localhost/mcp', { method: 'POST', headers, body: '{}' }));
-  expect((await post({})).status).toBe(401);
-  expect((await post({ ...staffHeaders(), 'x-test-onboarding': 'false' })).status).toBe(403);
-});
+  const anon = await post({});
+  expect(anon.status).toBe(401);
+  expect(anon.headers.get('www-authenticate')).toContain('Bearer ');
+  expect(anon.headers.get('www-authenticate')).toContain('http://localhost/.well-known/oauth-protected-resource/mcp');
 
-test('accepts the personal key from the apiKey header instead of Authorization', async () => {
-  const post = (headers: Record<string, string>) =>
-    app.handle(new Request('http://localhost/mcp', { method: 'POST', headers, body: '{}' }));
-  expect((await post({ apiKey: 'cfs_pat_wrong' })).status).toBe(401);
-  expect((await post({ apiKey: 'cfs_pat_test' })).status).not.toBe(401);
-  const client = await connect({ apiKey: 'cfs_pat_test' });
-  expect((await client.listTools()).tools.length).toBeGreaterThan(0);
-  await client.close();
+  const badBearer = await post({ authorization: 'Bearer bas_oat_invalid' });
+  expect(badBearer.status).toBe(401);
+  expect(badBearer.headers.get('www-authenticate')).toContain('error="invalid_token"');
+
+  expect((await post({ ...staffHeaders(), 'x-test-onboarding': 'false' })).status).toBe(403);
 });
 
 test('lists the moderation tools for a staff session', async () => {

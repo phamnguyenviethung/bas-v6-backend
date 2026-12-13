@@ -7,29 +7,17 @@ import { staffProfiles } from '../src/lib/db/schema/staff-schema';
 import { users } from '../src/lib/db/schema/auth-schema';
 import { eq } from 'drizzle-orm';
 
-function fail(message: string): never {
-  console.error(`[BAS Dashboard MCP] ${message}`);
-  process.exit(1);
-}
-
 async function main() {
-  const apiKey = process.env.MCP_API_KEY;
   let userId: string | null = null;
 
-  if (apiKey?.startsWith('cfs_pat_')) {
-    const [staff] = await db
-      .select({ userId: staffProfiles.userId })
-      .from(staffProfiles)
-      .where(eq(staffProfiles.mcpApiKey, apiKey));
-    userId = staff?.userId ?? null;
-    if (!userId) fail('MCP_API_KEY does not match any staff account');
-  }
-
   const email = process.env.BAS_ADMIN_EMAIL;
-  if (!userId && email) {
+  if (email) {
     const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
     userId = u?.id ?? null;
-    if (!userId) fail(`BAS_ADMIN_EMAIL ${email} does not match any account`);
+    if (!userId) {
+      console.error(`[BAS Dashboard MCP] BAS_ADMIN_EMAIL ${email} does not match any account`);
+      process.exit(1);
+    }
   }
 
   if (!userId) {

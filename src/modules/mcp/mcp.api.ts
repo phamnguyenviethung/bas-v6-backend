@@ -78,11 +78,6 @@ export class McpAccessError extends Error {
 
 export type FaqUpsertInput = { id?: string; question: string; answer: string; visible?: boolean; position?: number };
 
-function withoutKey<T extends { profile: { mcpApiKey?: string | null } }>(user: T) {
-  const { mcpApiKey: _mcpApiKey, ...profile } = user.profile;
-  return { ...user, profile };
-}
-
 function readableFaqs(row: Awaited<ReturnType<typeof readFaqs>>) {
   return {
     revision: row.revision,
@@ -180,7 +175,7 @@ export function createMcpApi(session: ResolvedSession) {
 
     async getStaffMe(): Promise<StaffMe> {
       const { user } = await getStaff(userId);
-      return { user: withoutKey(user) } as unknown as StaffMe;
+      return { user } as unknown as StaffMe;
     },
 
     async retryClassification(id: string) {
@@ -248,28 +243,27 @@ export function createMcpApi(session: ResolvedSession) {
 
     async listStaff(query: ListStaffQuery) {
       requireSuperAdmin();
-      const page = await listStaff(query);
-      return { ...page, users: page.users.map(withoutKey) };
+      return listStaff(query);
     },
 
     async getStaff(id: string) {
       requireSuperAdmin();
-      return withoutKey((await getStaff(id, undefined, false)).user);
+      return (await getStaff(id)).user;
     },
 
     async createStaff(input: Omit<CreateStaffInput, 'password'>) {
       requireSuperAdmin();
-      return withoutKey((await createStaff(input, userId)).user);
+      return (await createStaff(input, userId)).user;
     },
 
     async updateStaff(id: string, input: UpdateStaffInput) {
       requireSuperAdmin();
-      return withoutKey((await updateStaff(id, input, userId)).user);
+      return (await updateStaff(id, input, userId)).user;
     },
 
     async setStaffRoles(id: string, roleIds: string[]) {
       requireSuperAdmin();
-      return withoutKey((await setStaffRoles(id, roleIds, userId)).user);
+      return (await setStaffRoles(id, roleIds, userId)).user;
     },
 
     async deleteStaff(id: string) {

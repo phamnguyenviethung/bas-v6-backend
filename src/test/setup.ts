@@ -271,8 +271,7 @@ mock.module('@/configs/logger.config', () => ({ default: loggerMock }));
 import { createAccessGuards } from '@/lib/access-guards';
 import { effectivePermissions } from '@/lib/access-control';
 const getTestSession = async (request: Request) => {
-  if (request.headers.get('x-test-auth') !== 'ok' && request.headers.get('authorization') !== 'Bearer cfs_pat_test')
-    return null;
+  if (request.headers.get('x-test-auth') !== 'ok') return null;
   const roles = (request.headers.get('x-test-role') ?? 'admin').split(',').map((role) => role.trim());
   const isSuperAdmin =
     request.headers.get('x-test-super-admin') === 'true' ||
@@ -373,7 +372,7 @@ export enum Role {
 }
 
 mock.module('@/lib/auth', () => ({
-  auth: { api: authApi },
+  auth: { api: authApi, handler: () => new Response('ok') },
   Role,
   betterAuthView: () => undefined,
   generateOpenAPISchema: async () => ({})
