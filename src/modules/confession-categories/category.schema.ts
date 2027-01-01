@@ -1,13 +1,31 @@
 import { t } from 'elysia';
+export const categoryStyleSchema = t.Union([
+  t.Literal('soft'),
+  t.Literal('solid'),
+  t.Literal('outline'),
+  t.Literal('tinted'),
+  t.Literal('gradient'),
+  t.Literal('dot')
+]);
 export const categorySchema = t.Object({
   id: t.String(),
   name: t.String(),
   description: t.Nullable(t.String()),
+  icon: t.Nullable(t.String()),
+  color: t.Nullable(t.String()),
+  style: t.Nullable(categoryStyleSchema),
   isActive: t.Boolean(),
   createdAt: t.Date(),
   updatedAt: t.Date()
 });
-export const categorySummarySchema = t.Object({ id: t.String(), name: t.String(), isActive: t.Boolean() });
+export const categorySummarySchema = t.Object({
+  id: t.String(),
+  name: t.String(),
+  isActive: t.Boolean(),
+  icon: t.Nullable(t.String()),
+  color: t.Nullable(t.String()),
+  style: t.Nullable(categoryStyleSchema)
+});
 export const classificationSchema = t.Object({
   status: t.Union([
     t.Literal('unclassified'),

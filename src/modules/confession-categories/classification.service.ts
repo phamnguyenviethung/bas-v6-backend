@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import db from '@/lib/db/orm';
+import logger from '@/configs/logger.config';
 import {
   confessionCategories as categories,
   confessionCategoryLinks as links,
@@ -25,7 +26,7 @@ export async function lockConfession(tx: Tx, id: string) {
   const [row] = await tx.select({ id: confessions.id }).from(confessions).where(eq(confessions.id, id)).for('update');
   if (!row) throw new CategoryError(404, 'Confession not found');
 }
-export async function replaceCategories(id: string, categoryIds: string[]) {
+export async function replaceCategories(id: string, categoryIds: string[], actorId?: string) {
   if (new Set(categoryIds).size !== categoryIds.length) throw new CategoryError(422, 'Duplicate category IDs');
   await db.transaction(async (tx) => {
     await lockConfession(tx, id);
@@ -59,9 +60,15 @@ export async function replaceCategories(id: string, categoryIds: string[]) {
         }
       });
   });
+  logger.info(
+    'cfs.mod.categories id=%s categories=%s by=%s',
+    id,
+    categoryIds.length ? categoryIds.join(',') : 'none',
+    actorId ?? 'unknown'
+  );
   return { success: true };
 }
-export async function retryClassification(id: string) {
+export async function retryClassification(id: string, actorId?: string) {
   const job = await db.transaction(async (tx) => {
     await lockConfession(tx, id);
     const [current] = await tx.select().from(tasks).where(eq(tasks.confessionId, id));
@@ -87,6 +94,7 @@ export async function retryClassification(id: string) {
     return { confessionId: id, version: task!.version };
   });
   notifyClassification(job);
+  logger.info('cfs.mod.classify_retry id=%s v=%s by=%s', id, job.version, actorId ?? 'unknown');
   return { accepted: true };
 }
 export function presentClassification(task?: typeof tasks.$inferSelect) {
@@ -136,13 +144,13 @@ export async function applyClassification(
   threshold: number,
   model: string
 ) {
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     await lockConfession(tx, job.confessionId);
     const [task] = await tx
       .select()
       .from(tasks)
       .where(and(eq(tasks.confessionId, job.confessionId), eq(tasks.version, job.version)));
-    if (!task || !['pending', 'processing'].includes(task.status)) return;
+    if (!task || !['pending', 'processing'].includes(task.status)) return { state: 'ignored' as const };
     // Shared row locks serialize application against deactivation/deletion.
     const ids = Object.keys(probabilities);
     const active = ids.length
@@ -159,5 +167,15 @@ export async function applyClassification(
       .update(tasks)
       .set({ status: ids.length ? 'completed' : 'skipped', probabilities, model, error: null, completedAt: new Date() })
       .where(and(eq(tasks.confessionId, job.confessionId), eq(tasks.version, job.version)));
+    return ids.length ? { state: 'done' as const, best } : { state: 'skipped' as const };
   });
+
+  if (outcome.state === 'ignored') {
+    logger.info('cfs.classify.ignored id=%s v=%s reason=stale', job.confessionId, job.version);
+  } else if (outcome.state === 'skipped') {
+    logger.info('cfs.classify.skipped id=%s v=%s reason=no_active_categories', job.confessionId, job.version);
+  } else {
+    const matched = outcome.best ? `${outcome.best.name}(${probabilities[outcome.best.id]!.toFixed(2)})` : 'none';
+    logger.info('cfs.classify.done id=%s v=%s category=%s model=%s', job.confessionId, job.version, matched, model);
+  }
 }

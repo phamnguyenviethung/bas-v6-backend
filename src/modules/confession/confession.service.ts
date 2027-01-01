@@ -206,6 +206,12 @@ export const createConfession = async (input: CreateConfessionInput) => {
     });
 
     notifyClassification({ confessionId, version: 1 });
+    logger.info(
+      'cfs.submit id=%s media=%s visitor=%s',
+      confessionId,
+      verified.length,
+      input.fingerprint.visitorId ?? 'none'
+    );
     return created;
   } catch (err) {
     // Persist failed — orphaned uploads must not linger on Cloudinary.
@@ -309,6 +315,7 @@ export const hideConfessionForVisitor = async (input: { id: string; visitorId: s
   if (!hidden) {
     throw new ConfessionError(404, 'Confession not found');
   }
+  logger.info('cfs.user.hide id=%s visitor=%s', input.id, input.visitorId);
 };
 
 /** Public: the author withdraws a still-pending confession; it is rejected and hidden from /mine. */
@@ -342,6 +349,7 @@ export const cancelConfessionForVisitor = async (input: { id: string; visitorId:
       reason: AUTHOR_CANCEL_REASON
     });
   });
+  logger.info('cfs.user.cancel id=%s visitor=%s', input.id, input.visitorId);
 };
 
 export const getConfessionById = async (id: string) => {
@@ -401,12 +409,22 @@ export const updateConfessionStatus = async (input: UpdateStatusInput) => {
     });
   });
 
+  const reason = input.reason ? input.reason.replace(/\s+/g, ' ').trim() : '-';
+  logger.info(
+    'cfs.mod.status id=%s from=%s to=%s by=%s reason=%s',
+    input.id,
+    current.status,
+    input.status,
+    input.changedBy,
+    reason
+  );
+
   return getConfessionWithMedia(input.id);
 };
 
 /** Publish the entire selection, or roll back if any post has already left the queue. */
-export const approveConfessions = (ids: string[], changedBy: string) =>
-  db.transaction(async (tx) => {
+export const approveConfessions = async (ids: string[], changedBy: string) => {
+  const result = await db.transaction(async (tx) => {
     const approved = await tx
       .update(confessions)
       .set({ status: 'published' })
@@ -426,6 +444,14 @@ export const approveConfessions = (ids: string[], changedBy: string) =>
     );
     return { approvedIds: approved.map(({ id }) => id) };
   });
+  logger.info(
+    'cfs.mod.approve count=%s ids=%s by=%s',
+    result.approvedIds.length,
+    result.approvedIds.join(','),
+    changedBy
+  );
+  return result;
+};
 
 /** Fetch a confession (any status) with its ordered media. 404 if missing. */
 const getConfessionWithMedia = async (id: string) => {

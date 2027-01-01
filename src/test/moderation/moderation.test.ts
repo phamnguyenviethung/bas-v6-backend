@@ -6,7 +6,7 @@ import { moderationModule } from '@/modules/confession/moderation.module';
 import { confessionModule } from '@/modules/confession/confession.module';
 import { getModerationSummary, listConfessions } from '@/modules/confession/confession.service';
 import { pendingInsightsQuery } from '@/modules/confession/pending-insights.service';
-import { dbState, resetDbState } from '../setup';
+import { dbState, loggerMock, resetDbState } from '../setup';
 const row = () => ({
   id: 'c1',
   content: 'Test confession '.repeat(10),
@@ -30,7 +30,10 @@ const call = (path: string, method = 'GET', body?: unknown, role: string | null 
       body: body ? JSON.stringify(body) : undefined
     })
   );
-beforeEach(resetDbState);
+beforeEach(() => {
+  resetDbState();
+  loggerMock.info.mockClear();
+});
 test('all moderation routes reject anonymous visitors and non-staff accounts', async () => {
   for (const role of [null, 'user'])
     for (const [path, method, body] of [
@@ -62,6 +65,7 @@ test('batch approval updates only pending rows and records one transition for ev
       toStatus: 'published',
       changedBy: 'test-user'
     });
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.mod.approve count=%s ids=%s by=%s', 2, 'c1,c2', 'test-user');
 });
 test('invalid batches cannot write and stale selections are rejected before audit insertion', async () => {
   for (const ids of [[], ['c1', 'c1'], [''], Array.from({ length: 21 }, (_, i) => `c${i}`)])
@@ -183,7 +187,9 @@ test('pending insights respond with category counts and are not shadowed by the 
     withMedia: 2,
     uncategorized: 1,
     oldestAt: '2026-11-02T10:00:00Z',
-    categories: [{ id: 'a', name: 'Tình cảm', isActive: true, count: 2 }]
+    categories: [
+      { id: 'a', name: 'Tình cảm', isActive: true, icon: 'heart', color: '#e11d48', style: 'soft', count: 2 }
+    ]
   };
   const response = await call('/pending-insights');
   expect(response.status).toBe(200);
@@ -194,6 +200,9 @@ test('pending insights query only reads pending confessions and their category l
   const { sql: text } = new PgDialect().sqlToQuery(pendingInsightsQuery(new Date('2026-11-04T05:00:00Z')));
   expect(text).toContain("c.status = 'pending'");
   expect(text).toContain('confession_category_links');
+  expect(text).toContain('cat.icon');
+  expect(text).toContain('cat.color');
+  expect(text).toContain('cat.style');
   expect(text).toContain("interval '24 hours'");
   expect(text).not.toMatch(/\b(insert|update|delete)\b/i);
 });

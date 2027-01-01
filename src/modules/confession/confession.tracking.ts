@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq, gte, or, sql } from 'drizzle-orm';
 import db from '@/lib/db/orm';
+import logger from '@/configs/logger.config';
 import { confessions } from '@/lib/db/schema/main-schema';
 import { RATE_LIMIT } from './confession.constants';
 
@@ -68,6 +69,7 @@ export const assertWithinRateLimit = async (fp: Fingerprint): Promise<void> => {
     .where(and(gte(confessions.createdAt, windowStart), identityMatch));
 
   if ((row?.count ?? 0) >= RATE_LIMIT.max) {
+    logger.info('cfs.submit.rate_limited visitor=%s count=%s', fp.visitorId ?? 'none', row?.count ?? 0);
     throw new RateLimitError(RATE_LIMIT.windowMs);
   }
 };

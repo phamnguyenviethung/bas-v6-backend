@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { loggerMock } from '../setup';
 import { classificationConfig } from '@/configs/classification.config';
 import { sanitizeRedisUrl } from '@/jobs/confession-classification';
 import {
@@ -153,6 +154,7 @@ test('the installed OpenRouter SDK sends the native Decisions endpoint and parse
 });
 
 test('model access, unavailable model and transient failures fall back to Jev and record its model', async () => {
+  loggerMock.warn.mockClear();
   for (const failure of [
     { statusCode: 403 },
     { statusCode: 404 },
@@ -180,6 +182,14 @@ test('model access, unavailable model and transient failures fall back to Jev an
     });
     expect(models).toEqual([config.model, 'typesafe/jev-1.14']);
   }
+  expect(loggerMock.warn).toHaveBeenCalledWith(
+    'cfs.classify.fallback id=%s v=%s from=%s to=%s status=%s',
+    '-',
+    '-',
+    config.model,
+    'typesafe/jev-1.14',
+    403
+  );
 });
 test('invalid credentials, insufficient credit and input errors do not trigger fallback', async () => {
   for (const statusCode of [400, 401, 402, 413, 422]) {

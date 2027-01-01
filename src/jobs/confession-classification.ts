@@ -134,6 +134,7 @@ export function startClassificationRuntime({ classify = classifyContent }: { cla
     }
     await queue.add('classify', job, { jobId: classificationJobId(job) });
     await db.update(tasks).set({ dispatchedAt: new Date() }).where(whereJob(job));
+    logger.info('cfs.classify.queued id=%s v=%s', job.confessionId, job.version);
   }
   async function dispatch() {
     if (dispatching || closing) return;
@@ -172,28 +173,46 @@ export function startClassificationRuntime({ classify = classifyContent }: { cla
           .select({ content: confessions.content })
           .from(confessions)
           .where(eq(confessions.id, job.data.confessionId));
-        if (!confession) return;
+        if (!confession) {
+          logger.info(
+            'cfs.classify.skipped id=%s v=%s reason=missing_confession',
+            job.data.confessionId,
+            job.data.version
+          );
+          return;
+        }
         const active = await db
           .select()
           .from(categories)
           .where(eq(categories.isActive, true))
           .orderBy(asc(categories.id));
+        logger.info(
+          'cfs.classify.start id=%s v=%s attempt=%s model=%s categories=%s',
+          job.data.confessionId,
+          job.data.version,
+          task.attempts,
+          config.model,
+          active.length
+        );
         const result = active.length
-          ? await classify(confession.content, active, config)
+          ? await classify(confession.content, active, config, undefined, job.data)
           : { probabilities: {}, model: config.model };
         await applyClassification(job.data, result.probabilities, config.threshold, result.model);
       } catch (error) {
         const retryable = !(error instanceof UnrecoverableError) && isRetryableClassificationError(error);
         const final = !retryable || task.attempts >= config.attempts || job.attemptsMade + 1 >= config.attempts;
+        const message = classificationErrorMessage(error);
         await db
           .update(tasks)
-          .set({ status: final ? 'failed' : 'pending', error: classificationErrorMessage(error) })
+          .set({ status: final ? 'failed' : 'pending', error: message })
           .where(whereJob(job.data));
         logger.warn(
-          'Confession classification attempt failed: confession=%s version=%s terminal=%s',
+          'cfs.classify.failed id=%s v=%s attempt=%s terminal=%s error=%s',
           job.data.confessionId,
           job.data.version,
-          final
+          task.attempts,
+          final,
+          message
         );
         if (!retryable) throw new UnrecoverableError('Classification cannot be retried automatically');
         throw new Error('Classification attempt failed');

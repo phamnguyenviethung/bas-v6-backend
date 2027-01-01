@@ -189,9 +189,18 @@ export async function highlightConfession(id: string, userId: string): Promise<S
   try {
     generated = await highlightContent(confession.content);
   } catch (error) {
-    throw new ConfessionError(502, highlightErrorMessage(error));
+    const message = highlightErrorMessage(error);
+    logger.warn('cfs.mod.highlight_failed id=%s by=%s error=%s', id, userId, message);
+    throw new ConfessionError(502, message);
   }
   const row = await saveHighlight(id, userId, generated);
+  logger.info(
+    'cfs.mod.highlight id=%s model=%s count=%s by=%s',
+    id,
+    generated.model,
+    generated.highlights.length,
+    userId
+  );
   return presentHighlight(row, await actorName(userId));
 }
 

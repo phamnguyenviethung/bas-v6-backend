@@ -195,6 +195,7 @@ describe('createConfession — persistence', () => {
       toStatus: 'pending',
       changedBy: null
     });
+    expect(loggerMock.info).toHaveBeenCalledWith('cfs.submit id=%s media=%s visitor=%s', created.id, 0, 'v1');
   });
 
   test('creates a confession with media, honoring explicit + default positions', async () => {
@@ -364,6 +365,14 @@ describe('updateConfessionStatus', () => {
       changedBy: 'u1',
       reason: 'spam'
     });
+    expect(loggerMock.info).toHaveBeenCalledWith(
+      'cfs.mod.status id=%s from=%s to=%s by=%s reason=%s',
+      'c1',
+      'published',
+      'hidden',
+      'u1',
+      'spam'
+    );
     expect(out.id).toBe('c1');
   });
 
@@ -378,6 +387,7 @@ describe('updateConfessionStatus', () => {
     const out = await updateConfessionStatus({ id: 'c1', status: 'published', changedBy: 'u1' });
     expect(dbState.updatedConfession).toBeNull();
     expect(dbState.insertedHistory).toHaveLength(0);
+    expect(loggerMock.info).not.toHaveBeenCalled();
     expect(out.id).toBe('c1');
   });
 

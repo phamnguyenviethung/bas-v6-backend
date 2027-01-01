@@ -143,22 +143,30 @@ export const moderationModule = new Elysia({ name: 'modules.moderation', prefix:
     response: reactionSummarySchema,
     detail: { summary: 'Set, change or clear my reaction on a confession', tags: ['Moderation'] }
   })
-  .put('/:id/categories', ({ params, body }) => replaceCategories(params.id, body.categoryIds), {
-    beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
-    params: t.Object({ id: t.String({ minLength: 1 }) }),
-    body: t.Object(
-      { categoryIds: t.Array(t.String({ minLength: 1 }), { uniqueItems: true }) },
-      { additionalProperties: false }
-    ),
-    response: { 200: t.Object({ success: t.Boolean() }), 403: accessDeniedSchema },
-    detail: { tags: ['Moderation'], summary: 'Replace confession categories manually' }
-  })
-  .post('/:id/classification/retry', async ({ params }) => status(202, await retryClassification(params.id)), {
-    beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
-    params: t.Object({ id: t.String({ minLength: 1 }) }),
-    response: { 202: t.Object({ accepted: t.Boolean() }), 403: accessDeniedSchema },
-    detail: { tags: ['Moderation'], summary: 'Request AI category classification' }
-  })
+  .put(
+    '/:id/categories',
+    ({ params, body, session }) => replaceCategories(params.id, body.categoryIds, session.sub as string),
+    {
+      beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
+      body: t.Object(
+        { categoryIds: t.Array(t.String({ minLength: 1 }), { uniqueItems: true }) },
+        { additionalProperties: false }
+      ),
+      response: { 200: t.Object({ success: t.Boolean() }), 403: accessDeniedSchema },
+      detail: { tags: ['Moderation'], summary: 'Replace confession categories manually' }
+    }
+  )
+  .post(
+    '/:id/classification/retry',
+    async ({ params, session }) => status(202, await retryClassification(params.id, session.sub as string)),
+    {
+      beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
+      params: t.Object({ id: t.String({ minLength: 1 }) }),
+      response: { 202: t.Object({ accepted: t.Boolean() }), 403: accessDeniedSchema },
+      detail: { tags: ['Moderation'], summary: 'Request AI category classification' }
+    }
+  )
   .post('/:id/ai-highlight', ({ params, session }) => highlightConfession(params.id, session.sub as string), {
     beforeHandle: ({ session }) => permissionDenied(session, 'confessions:manage'),
     params: t.Object({ id: t.String({ minLength: 1 }) }),

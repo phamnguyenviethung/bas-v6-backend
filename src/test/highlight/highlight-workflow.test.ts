@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { OpenRouter } from '@openrouter/sdk';
 import { highlightConfession, highlightErrorMessage } from '@/modules/confession/ai-highlight.service';
 import { moderationModule } from '@/modules/confession/moderation.module';
-import { dbState, resetDbState, setFeatureDb } from '../setup';
+import { dbState, loggerMock, resetDbState, setFeatureDb } from '../setup';
 
 const originalChat = Object.getOwnPropertyDescriptor(OpenRouter.prototype, 'chat')!;
 const originalKey = process.env.OPENROUTER_API_KEY;
@@ -14,6 +14,8 @@ let persisted: Record<string, unknown> | undefined;
 
 beforeEach(() => {
   resetDbState();
+  loggerMock.info.mockClear();
+  loggerMock.warn.mockClear();
   failure = undefined;
   requests = 0;
   actor = { nickname: ' Mây ', name: 'Người duyệt' };
@@ -82,6 +84,13 @@ test('highlight workflow persists the generated result and resolves the current 
   });
   expect(result.updatedAt).toBeInstanceOf(Date);
   expect(persisted).toMatchObject({ confessionId: 'c1', createdBy: 'reviewer' });
+  expect(loggerMock.info).toHaveBeenCalledWith(
+    'cfs.mod.highlight id=%s model=%s count=%s by=%s',
+    'c1',
+    expect.any(String),
+    1,
+    'reviewer'
+  );
   actor = { nickname: ' ', name: 'Người duyệt' };
   expect((await highlightConfession('c1', 'reviewer')).updatedBy).toBe('Người duyệt');
   actor = undefined;
@@ -97,6 +106,12 @@ test('highlight workflow maps provider failures and never persists a failed resu
   ] as const) {
     failure = Object.assign(new Error('Provider failure'), { statusCode });
     await expect(highlightConfession('c1', 'reviewer')).rejects.toMatchObject({ status: 502, message });
+    expect(loggerMock.warn).toHaveBeenCalledWith(
+      'cfs.mod.highlight_failed id=%s by=%s error=%s',
+      'c1',
+      'reviewer',
+      message
+    );
     expect(persisted).toBeUndefined();
   }
   expect(highlightErrorMessage(null)).toBe('AI highlight failed; try again later');

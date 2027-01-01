@@ -1,5 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import db from '@/lib/db/orm';
+import logger from '@/configs/logger.config';
 import { confessionReactions, confessions } from '@/lib/db/schema';
 import { CONFESSION_REACTIONS, type ConfessionReaction } from './confession.constants';
 import { ConfessionError } from './confession.service';
@@ -63,6 +64,7 @@ export async function setReaction(confessionId: string, userId: string, reaction
         target: [confessionReactions.confessionId, confessionReactions.userId],
         set: { reaction, updatedAt: new Date() }
       });
+  logger.info('cfs.mod.reaction id=%s reaction=%s by=%s', confessionId, reaction ?? 'none', userId);
   const rows = await db
     .select({
       confessionId: confessionReactions.confessionId,

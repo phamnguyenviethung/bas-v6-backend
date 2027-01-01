@@ -3,7 +3,7 @@ import { ConfessionError } from '@/modules/confession/confession.service';
 import { CONFESSION_REACTIONS } from '@/modules/confession/confession.constants';
 import { moderationModule } from '@/modules/confession/moderation.module';
 import { setReaction, withReactions } from '@/modules/confession/reaction.service';
-import { dbState, resetDbState, setFeatureDb } from '../setup';
+import { dbState, loggerMock, resetDbState, setFeatureDb } from '../setup';
 
 type Row = { confessionId: string; userId: string; reaction: string };
 const rows: Row[] = [];
@@ -35,6 +35,7 @@ const driver = () => ({
 
 beforeEach(() => {
   resetDbState();
+  loggerMock.info.mockClear();
   rows.length = 0;
   calls.inserted = undefined;
   calls.conflict = undefined;
@@ -56,6 +57,7 @@ test('setting a reaction upserts on the confession/user key and returns fresh to
   expect(calls.conflict.set).toMatchObject({ reaction: 'red_flag' });
   expect(calls.conflict.set).not.toHaveProperty('confessionId');
   expect(summary).toEqual({ counts: { ...zero, red_flag: 1, love: 1 }, mine: 'red_flag' });
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.mod.reaction id=%s reaction=%s by=%s', 'c1', 'red_flag', 'u1');
 });
 
 test('changing the emote moves the single vote instead of adding another', async () => {
@@ -73,6 +75,7 @@ test('null removes the caller reaction only', async () => {
   const summary = await setReaction('c1', 'u1', null);
   expect(calls.deleted).toBe(true);
   expect(summary).toEqual({ counts: { ...zero, yellow_flag: 1 }, mine: null });
+  expect(loggerMock.info).toHaveBeenCalledWith('cfs.mod.reaction id=%s reaction=%s by=%s', 'c1', 'none', 'u1');
 });
 
 test('reacting to a missing confession is a 404 and writes nothing', async () => {
